@@ -41,28 +41,38 @@ the flake are its composition authority.
 It owns one tree, `unixlike/`, which holds:
 
 - the flake and its lock;
-- feature and host modules under `modules/`, grouped for navigation as
-  `flake`, `platforms`, `foundation`, `desktop`, and `programs`;
-  a concern lives inside one group and the class a fragment reaches is read
-  in the file that writes it;
-- the Unix-like source payloads those modules consume, each beside the module
-  that delivers it, and any script a module interpolates beside the same one;
-- Unix-like evaluation, build, and activation tooling under `tool/`.
+- the standalone program API in `api/` and the host composition API in
+  `host-api/`, which consumes the program supply and host preferences;
+- individual program definitions under `modules/programs/`, each with its
+  named preferences and any supplementary supply channels it provides;
+- reusable platform settings and session integrations under `modules/environments/`;
+- Unix-like payloads beside the definitions that deliver them;
+- Unix-like evaluation, build and activation tooling under `tool/`.
 
-Files below `unixlike/modules/` are flake-parts modules collected by import-tree.
-A concern with one fragment is one file; multiple fragments or a payload/script
-beside it form a directory. Class is declared in the file, not its directory.
-`unixlike/modules/flake/configurations.nix` alone decides which deferred classes
-reach a Unix-like host.
+[provider.nix](../../unixlike/provider.nix) discovers the two source trees
+independently. It passes program definitions to `mkProgramCatalog` and merges
+their native fragments with the environment modules. The provider publishes the
+catalog, environment API and flake outputs. The program framework owns named
+file placement, including backup and installation of editable files. Host
+extensions add files and preferences by program ID. Each host selects values
+against its extended catalog. Its package settings, inventory and
+ownership checks are in `unixlike/provider/`. Development tools and flake
+artifact checks live under `unixlike/tool/`.
 
-Use subdirectories to keep related concerns discoverable while preserving the
-top-level responsibilities. `programs/` groups individual programs by purpose
-and keeps each program's payloads beside its module. `foundation/program-supply/`
-owns the catalog and package-ownership checks, `platforms/darwin/` owns Darwin
-integration, and `flake/checks/` contains flake-level artifact checks.
-`desktop/` owns graphical session integration. Each program's navigation
-group also defines its host selection group. Program declarations name the
-profiles that select them by default.
+The [environment entry point](../../unixlike/modules/environments/default.nix)
+selects the home and system modules for each host. Under `environments/`,
+`shared/` holds the common base, including the [typed account and Git identity](../../unixlike/modules/environments/shared/identity.nix).
+`targets/` holds settings specific to an output type, and `contexts/` holds
+conditions such as WSL and graphical mode that apply across output types.
+The [state versions](../../unixlike/modules/environments/state-versions.nix)
+are reviewed together and supplied to every host.
+
+Each optional integration in `integrations/` contributes its own
+`environmentIntegrations.<name>` with the supported targets, graphical requirement
+when applicable, its settings schema and the native modules that realize those settings. For example, the
+[Niri session](../../unixlike/modules/environments/integrations/niri-session/default.nix)
+groups the selection with its desktop services, idle locking and input method.
+The host API applies the preferences requested by each host.
 
 `.envrc` and the `Justfile` are the exceptions and stay at the repository
 root: direnv reads the first there, and where the second belongs is a separate
@@ -93,133 +103,31 @@ members decides drift, what is written and what may be captured, leaving
 whatever the application keeps beside them as runtime
 (`docs/policy/decisions/unixlike/karabiner-desired-state-by-projection.md`).
 
-Composition, identity, and ownership in this domain rest on rules, each
-registered under `docs/policy/invariants/unixlike/`. One file maps module classes to
-hosts, and a feature file writes into a class without naming a host or
-forcing another class's decision, so where a program reaches is read in one
-place. Public constructor inputs choose independent WSL and graphical
-environments; consumers provide native modules for host realization. Internal
-classes and paths are not public API
-(`docs/policy/decisions/unixlike/public-environment-host-boundary.md`).
-A graphical class is composed only into a home that has a display. Both WSL
-homes are command-line configurations: they receive no Linux GUI programs,
-graphical session, or WSLg integration. Their terminal is declared in the
-Windows domain. WSL GUI support is not planned or deferred work. If it becomes
-necessary, first revise this rule and `INV unixlike/desktop-not-wsl` through
-the Unix-like governance workflow, then plan implementation and host evidence.
+The consumer pins the Unix-like flake and passes its host directory to
+`lib.mkHostFlake`. The [host API](../../unixlike/host-api/README.md) evaluates
+each machine with the profiles it selects. Catalog and environment choices
+belong in those profiles. Machine-specific native modules own accounts,
+storage, access and device settings. Consumers own installation and activation.
 
-Host identity reaches the provider through typed constructor arguments owned
-by a consumer. The provider's in-repository declarations are synthetic
-fixtures covering each machine kind; real host identities and final outputs
-live in the private consumer. An evaluator refuses a wrong shape before any
-host is composed, and no untyped argument carries identity around the module system. Module
-files are collected by a directory walk, so nothing order-sensitive may depend
-on that order. A package supplied by the evaluator has one declaring module:
-the feature module when it generates the package's configuration, or the
-program declaration for a package-only program. A system module owns it
-only when a service, activation script or system account needs it,
-because two owners on one PATH make precedence an accident. Externally supplied
-programs follow the ownership boundary below. The existing adopted JVM version
-manager remains user-installed, is never declared as a package and runs last
-so declared packages keep precedence.
-Finally, evaluation is evidence only when it reached every configuration: a
-check that found nothing to evaluate has failed, not passed.
-
-Linux and macOS may share Nix modules where the Nix module system can evaluate
-the complete result directly for both. Platform-specific Nix modules remain
-preferable when behavior differs. This internal sharing does not make their
-content part of the repository-wide `common` domain. The nixpkgs configuration
-and overlay set every flavour evaluates under are each declared once, in
-`unixlike/modules/flake/nixpkgs.nix`, and read from there by the standalone
-home's `pkgs` and by the NixOS and darwin flavours' own `nixpkgs.*` options,
-rather than repeated per class.
-
-A NixOS host that boots itself and has no display is reached over the network
-or not at all, so what it admits is the whole of its exposure. The class that
-makes such a host reachable opens its ssh port and no other, accepts a key and
-nothing else and never a root login, and tracks neither a password nor an
-authorized key, because both are host state the installing step writes. It
-asserts that shape itself, so a service added later that opens a port of its
-own is refused until the rule is changed on purpose. The NixOS-WSL host is not
-of that class: its port and its account's UID are facts about WSL's shared
-network and cgroups.
-
-A NixOS machine under OrbStack is a third kind. OrbStack writes the
-configuration such a machine needs into the machine itself, outside the
-flake, mixed with facts about the Mac that created it and marked as
-overwritten, so the domain declares by hand what OrbStack needs from a guest
-and imports none of it: an output that read a path inside one machine would
-evaluate nowhere else, and evaluation is evidence only when it reaches every
-configuration. The machine is a container whose UIDs are mapped one to one, so
-its root is UID 0 on the one kernel OrbStack runs for every machine and for
-its container engine, and emulation on that kernel is OrbStack's to provide:
-it masks the service that would register one inside a machine. The class
-registers nothing there and asserts it, without resting on how far a
-registration made in a machine would reach: each machine has a user namespace
-of its own, so probably no further than the machine, which was not tried.
-Whether a machine is isolated from the Mac is the OrbStack
-application's state, which the domain records in its procedure and does not
-declare.
-
-An installed Unix-like host consumes its independently pinned private flake
-and activates only after evaluation and native build evidence for that host.
-A `configs` Unix-like release tag certifies the provider API and fixtures,
-not a final consumer output or deployment.
-Routine provider evidence comprises the public contract, synthetic composition
-evaluation, payloads and provider-owned scripts. It does not require host
-closure builds or boot/desktop VM execution. Source transformations and generated configuration files owned by
-the provider retain focused build checks. Optional host realizations are
-reproductions and never consumer adoption evidence. The provider and the public
-configs-host-template each verify their own source and lock; provider CI uses an
-independent synthetic consumer rather than fetching a moving template.
+The environment entry point applies the selected target and context. WSL is
+a command-line context. Its host supplies any Windows-side terminal.
+NixOS-WSL uses the provider's pinned module. Shared features contribute to
+internal module classes. Directory walk order must not change an output.
+[Unix-like invariants](invariants/unixlike/) describe the checks on these
+boundaries.
 
 ### Tool supply and configuration
 
-Nix is the center of both configuration management and program supply in the
-Unix-like domain. Supplementary suppliers support cases such as rapid updates
-and temporary program installation and management without moving the overall
-package inventory out of Nix. An externally supplied program can still have
-its maintained settings managed by Nix. Frequently updated supplementary tools
-may follow their supplier's releases without a provider release or flake input
-refresh for each application update. Their version constraints are optional
-and can be introduced for compatibility, project requirements or an explicit
-preference. System services and programs coupled to system realization remain
-evaluator-owned where that integration requires it.
+Each program has one installation owner on a host. Its configuration may be
+managed separately. The catalog resolves a supplier for each selected
+program and provisions the tools required by that supplier. An individual
+program choice overrides its group. Profiles can add preferences and named
+files across suppliers. The [program API](../../unixlike/api/README.md)
+defines the extension points for programs and channels.
 
-Each tool has one installation owner on a host. Its configuration owner may
-be different; generating settings alone does not require enabling a module
-that also installs another copy. Switching suppliers must account for the
-previous installation and command resolution. Tool selection and owned settings
-belong in maintained declarations where supported; installation state, resolved
-versions and application runtime state may remain mutable. Settings the
-application rewrites follow the existing payload projection boundary, leaving
-authentication, sessions and caches with their runtime owner.
-
-Homebrew is the supplementary package tool on macOS for rapid updates and
-temporary installation and management. Each directly selectable program has
-its own source definition and a stable program ID. That definition contains
-its provider-specific identifiers and platform defaults. Hosts can choose
-groups by directory name and set individual exceptions or suppliers.
-Environment profiles supply the default selection and may overlap.
-Platform support, native module availability and home or system deployment
-scope are determined separately. Existing constructors
-continue to select native environment classes. The consumer owns
-account-dependent App Store entries, Homebrew preparation, activation,
-updates and cleanup policy. Homebrew is scoped to macOS.
-
-Supported Linux homes use Nix-supplied mise as a supplementary supplier for
-Claude Code and Codex. Other existing Nix tools retain their installation
-owners. Nix owns a mise configuration fragment; local configuration remains
-writable. Configuration application installs missing declared tools, while
-updates are explicit and old versions and local tools are preserved by default.
-Supplementary application installation and updates do not run during
-evaluation or build. Mutable shims follow Nix commands in the managed shell.
-
-Source preparation, package updates, configuration deployment and host
-activation remain distinct operations. The adoption
-rationale is in
-`docs/policy/decisions/unixlike/tool-supply-separated-from-configuration.md`.
-
+A provider check uses synthetic consumers and builds focused artifacts such
+as generated settings and patches. A real host's build, runtime and activation
+evidence belong to its consumer.
 
 ## Windows domain
 

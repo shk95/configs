@@ -15,13 +15,9 @@ import textwrap
 
 ROOT = Path(__file__).resolve().parents[2]
 MANIFEST = "windows/desired/manifest.json"
-CONTRACT = "unixlike/api/contract.json"
 UNIX_SECTIONS = {
     "programs": ("Programs", "Search program declarations by purpose and inspect their suppliers."),
-    "desktop": ("Desktop", "Graphical sessions, audio, input methods and desktop integration."),
-    "foundation": ("Foundation", "Shared settings such as shells, SSH, Nix and editable files."),
-    "platforms": ("Platforms", "Darwin and WSL integration."),
-    "flake": ("Flake composition", "Constructors, module classes and provider checks."),
+    "environments": ("Environments", "Shared defaults, platform configuration and session integrations."),
 }
 
 
@@ -81,6 +77,10 @@ def add_supply(item: Item, row: dict) -> None:
         ("Supplier" if row.get("selected") else "Supplier choice", provider),
         ("Deployment", deployment),
     ]
+    if row.get("selectionReason"):
+        item.facts.append(("Selection reason", row["selectionReason"]))
+    if row.get("requiredBy"):
+        item.facts.append(("Required by", ", ".join(row["requiredBy"])))
     for key, label in [("identifier", "Supplier ID"), ("requestedVersion", "Requested version"),
                        ("lockedVersion", "Locked version"), ("owner", "Declared by")]:
         if row.get(key) and (key != "owner" or row[key] != item.path.removeprefix("unixlike/")):
@@ -98,7 +98,6 @@ def add_programs(programs: Item, catalog: dict, inventory: list[dict]) -> tuple[
         item.summary = "Program declaration"
         item.facts = [
             ("Group", entry["group"]),
-            ("Default profiles", ", ".join(entry["profiles"])),
             ("Required classes", ", ".join(entry["requiredClasses"]) or "Any"),
         ]
         if entry["defaults"]:
@@ -118,22 +117,6 @@ def add_programs(programs: Item, catalog: dict, inventory: list[dict]) -> tuple[
         if item.path.endswith("/module.nix"):
             folders[item.path.rsplit("/", 1)[0]] = item
     return sources, folders
-
-
-def add_constructors(flake: Item) -> None:
-    contract = json.loads((ROOT / CONTRACT).read_text(encoding="utf-8"))
-    constructors = flake.branch("Constructors")
-    constructors.path = CONTRACT
-    constructors.summary = "Public Unix-like configuration entry points."
-    for name, entry in contract["entryPoints"].items():
-        item = constructors.branch(name)
-        item.path = "unixlike/modules/flake/configurations.nix"
-        item.facts = [
-            ("Entry point", entry["path"]),
-            ("Inputs", ", ".join(entry["inputs"])),
-            ("Consumer output", entry["output"]),
-            ("Contract", CONTRACT),
-        ]
 
 
 def add_windows(desired: Item) -> None:
@@ -190,8 +173,6 @@ def build_tree(paths: list[str], catalog: dict, inventory: list[dict]) -> Item:
         sections[key] = unixlike.branch(name)
         sections[key].summary = summary
     sources, program_folders = add_programs(sections["programs"], catalog, inventory)
-    if CONTRACT in paths:
-        add_constructors(sections["flake"])
     if MANIFEST in paths:
         desired = windows.branch("Desired state")
         desired.path = MANIFEST
