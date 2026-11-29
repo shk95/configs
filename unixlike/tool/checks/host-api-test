@@ -1,0 +1,409 @@
+#!/bin/sh
+# Exercise the public host module and direct constructor from a disposable consumer.
+# INV unixlike/eval-covers-every-host
+set -eu
+cd "$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)"
+command -v nix >/dev/null 2>&1 || { echo 'nix is required' >&2; exit 1; }
+command -v jq >/dev/null 2>&1 || { echo 'jq is required' >&2; exit 1; }
+
+provider_root=$PWD
+consumer=$(mktemp -d)
+trap 'rm -rf "$consumer"' EXIT
+cp -R tool/checks/fixtures/host-directory/. "$consumer/"
+cd "$consumer"
+mkdir invalid-environments
+echo '{environment.integrations.local = {};}' > select-local.nix
+echo '{environment.graphical = true;}' > graphical.nix
+echo '{environment.integrations.sshClient = {};}' > ssh-client.nix
+echo '{environment.integrations.readline = {};}' > readline.nix
+echo '{environment = {wsl = true; integrations.niriSession = {};};}' > invalid-environments/wsl-session.nix
+echo '{environment.integrations.niriSession = {};}' > invalid-environments/headless-session.nix
+echo '{environment.integrations.darwinDesktop = {};}' > invalid-environments/darwin.nix
+echo '{environment = {graphical = true; integrations.niriSession.login.rememberSession = true;};}' > invalid-environments/login.nix
+echo '{environment = {graphical = true; integrations.niriSession.idle.lockAfter = 0;};}' > invalid-environments/timeout.nix
+echo '{environment.integrations.niriSession.typo = true;}' > invalid-environments/typo.nix
+echo '{environment.integrations.unknown = {};}' > invalid-environments/unknown.nix
+echo '{environment = {wsl = true; graphical = true;};}' > invalid-environments/wsl-graphical.nix
+cat > native-assumed.nix <<'NIX'
+{
+  extraPrograms = [{
+    id = "fixture-native"; group = "examples"; supply.providers.nix.identifier = "hello";
+  }];
+  programs.fixture-native.enable = true;
+}
+NIX
+cat > system-only-profile.nix <<'NIX'
+{
+  extraPrograms = [{
+    id = "system-only"; group = "examples";
+    supply = {deployment = "system"; providers.nix = {identifier = "hello"; packageOnly = true;};};
+  }];
+  programs.system-only.enable = true;
+}
+NIX
+cat > "$consumer/flake.nix" <<EOF
+{
+  inputs.configs.url = "path:$provider_root";
+  outputs = inputs: inputs.configs.lib.mkHostFlake {
+    inherit inputs;
+    perSystem = {pkgs, ...}: {packages.probe = pkgs.hello;};
+    hostDirectory = ./hosts;
+    flake.lib.direct = let
+      args = removeAttrs (import ./hosts/home/host.nix) ["platform"] // {homeModules = [./hosts/home/home.nix];};
+      make = inputs.configs.lib.hosts.mkHome;
+      local = {targets = ["home"]; modules = _: {homeModules = [{home.sessionVariables.LOCAL_INTEGRATION = "active";}];};};
+      selectLocal = {profiles = [./select-local.nix];};
+      base = profiles: (make (args // {inherit profiles;})).config;
+      plain = base [];
+      ssh = base [./ssh-client.nix];
+      readline = base [./readline.nix];
+      gui = base [./graphical.nix ./ssh-client.nix];
+      rejects = attrs: !(builtins.tryEval (make (args // attrs)).activationPackage.drvPath).success;
+      nativeWithoutPackage = (base [./native-assumed.nix]).providerTools.catalogInventory.fixture-native;
+    in {
+      optional = plain.home.stateVersion == "25.11"
+        && !nativeWithoutPackage.selected
+        && plain.providerTools.classes == ["shared"]
+        && !plain.programs.ssh.enable && !plain.programs.readline.enable
+        && ssh.programs.ssh.enable && !ssh.programs.readline.enable
+        && readline.programs.readline.enable && !readline.programs.ssh.enable
+        && gui.fonts.fontconfig.enable && builtins.elem "desktop" gui.providerTools.classes
+        && gui.programs.ssh.includes == ["~/.ssh/config.d/*.conf"];
+      localValue = (make (args // selectLocal // {extraIntegrations = {inherit local;};})).config.home.sessionVariables.LOCAL_INTEGRATION;
+      drv = (make args).activationPackage.drvPath;
+      refusals = map rejects [
+        {system = "aarch64-darwin";} {homeDirectory = "relative";}
+        {profiles = [./system-only-profile.nix];}
+        {extraPrograms = [{id = "typo"; group = "examples"; supply.providers.nix = {identifier = "hello"; packageOny = true;};}];}
+        {environment.wsl = true;} {environment.graphical = false;} {environment.integrations.local = {};}
+        {homeModules = [{providerTools.classes = ["desktop"];}];}
+        {extraIntegrations.ghosttyFirst = local;}
+        {extraIntegrations.local = local // {targets = ["linux"];};}
+        (selectLocal // {extraIntegrations.local = local // {targets = ["nixos"];};})
+        (selectLocal // {extraIntegrations.local = local // {modules = _: {systemModules = [{}];};};})
+        (selectLocal // {extraIntegrations.local = local // {modules = _: {homeModule = {};};};})
+        {programs.git.enable = true;} {groups.examples = false;} {channels.extra = [];}
+        {profiles = [{programs.git.enable = true;}];}
+        {homeModules = [{providerTools.programs.git.enable = true;}];}
+        {homeModules = [{providerTools.groups.text = true;}];}
+        {homeModules = [{providerTools.channels.extra = ["nix"];}];}
+        {unknownField = true;}
+      ] ++ map (file: rejects {profiles = [(./invalid-environments + ("/" + file))];})
+        (builtins.attrNames (builtins.readDir ./invalid-environments));
+    };
+  };
+}
+EOF
+nix flake lock --quiet path:.
+jq -e '.nodes[.root].inputs | keys == ["configs"]' flake.lock >/dev/null
+set -- --no-write-lock-file
+test "$(nix eval --raw "$@" path:.#packages.aarch64-linux.probe.system)" = aarch64-linux
+test "$(nix eval --raw "$@" path:.#nixosConfigurations.arm.config.environment.variables.MANIFEST_SYSTEM)" = aarch64-linux
+direct=$(nix eval --json "$@" path:.#lib.direct)
+declared=$(nix eval --raw "$@" path:.#homeConfigurations.home.activationPackage.drvPath)
+printf '%s' "$direct" | jq -e --arg drv "$declared" '.optional and .localValue == "active" and .drv == $drv and (.refusals | all)' >/dev/null
+test "$(nix eval --raw "$@" path:.#nixosConfigurations.example.config.system.stateVersion)" = 26.11
+test "$(nix eval --json "$@" path:.#darwinConfigurations.mac.config.system.stateVersion)" = 6
+test "$(nix eval --raw "$@" path:.#homeConfigurations.home.config.home.stateVersion)" = 25.11
+nix eval --json "$@" path:.#nixosConfigurations.example.config --apply 'c: let h = c.home-manager.users.example; in
+  c.services.flatpak.enable && h.providerTools.channels.active == ["example" "flatpak" "mise" "nix"]
+  && !h.providerTools.programs.flatpak.enable && h.providerTools.programs.flatpak.requested
+  && builtins.length (builtins.filter (r: r.id == "flatpak" && r.selected && r.deployment == "system" && r.packageName == "fixture-flatpak") c.providerTools.inventory) == 1
+  && h.providerTools.channels.tools.flatpak.flatpak == "${c.services.flatpak.package}/bin/flatpak"
+  && h.home.file.".bat-note".enable && !h.programs.bat.enable && h.home.sessionVariables.EXAMPLE_CHANNEL == "example-bat"
+  && builtins.match ".*org[.]example[.]Viewer.*" h.home.activation.providerChannel-flatpak.data != null' | jq -e . >/dev/null
+# Exercise the generated activation shell with a recording Home Manager runner.
+nix eval --raw "$@" path:.#nixosConfigurations.example.config.home-manager.users.example.home.activation.providerChannel-flatpak.data > flatpak.sh
+(
+  run() { shift; printf '%s\n' "$*"; }
+  . ./flatpak.sh
+) > actual
+cat > expected <<'COMMANDS'
+remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+install --user --noninteractive --assumeyes --app flathub org.example.Viewer
+COMMANDS
+cmp expected actual
+if (run() { return 1; }; . ./flatpak.sh); then
+  echo 'expected a failed Flatpak command to fail activation' >&2
+  exit 1
+fi
+nix eval --json "$@" path:.#darwinConfigurations.mac.config.system.activationScripts.homebrew.text --apply '
+  s: builtins.match ".*bootstrap[.]sh.*Homebrew bundle.*" s != null' | jq -e . >/dev/null
+# Selecting only the manager installs brew without asking nix-darwin to run a Brewfile.
+mv brew-channel.nix original-channel.nix
+echo '{programs.homebrew.enable = true;}' > brew-channel.nix
+nix eval --json "$@" path:.#darwinConfigurations.mac.config --apply 'c:
+  !c.homebrew.enable && c.home-manager.users.example.providerTools.channels.active == ["nix"]
+  && builtins.match ".*bootstrap[.]sh.*" c.system.activationScripts.homebrew.text != null' | jq -e . >/dev/null
+mv original-channel.nix brew-channel.nix
+nix eval --json "$@" path:.#nixosConfigurations.arm.config --apply 'c: let
+  h = c.home-manager.users.example;
+in c.services.envfs.enable && c.programs.nix-ld.enable
+  && c.systemd.tmpfiles.settings."homebrew-prefix"."/home/linuxbrew/.linuxbrew".d.user == ":example"
+  && builtins.elem "homebrew" h.providerTools.channels.active
+  && !h.providerTools.programs.homebrew.enable && h.providerTools.programs.homebrew.requested
+  && h.providerTools.channels.tools.homebrew.brew == "/home/linuxbrew/.linuxbrew/bin/brew"
+  && builtins.elem "providerHomebrew" h.home.activation.providerChannel-homebrew.after
+  && builtins.match ".*bootstrap[.]sh.*" h.home.activation.providerHomebrew.data != null
+  && builtins.match ".*install --formula.*hello.*" h.home.activation.providerChannel-homebrew.data != null' | jq -e . >/dev/null
+nix eval --json "$@" path:.#homeConfigurations.home.config --apply 'h: let plan = h.providerTools.channels; in
+  !h.programs.uv.enable && !h.providerTools.programs.uv.enable && !h.providerTools.programs.nodejs.enable
+  && map (r: r.id) plan.requests.nix == ["nodejs" "uv"]
+  && plan.active == ["nix" "npm-global" "uv-tool"]
+  && builtins.baseNameOf plan.tools.npm-global.node == "node"
+  && builtins.baseNameOf plan.tools.npm-global.npm == "npm"
+  && builtins.match ".*bin/node.*bin/npm.*install --global.*semver@7[.]7[.]2.*" h.home.activation.providerChannel-npm-global.data != null
+  && builtins.match ".*bin/uv.*tool install.*ruff.*" h.home.activation.providerChannel-uv-tool.data != null' | jq -e . >/dev/null
+declarations=$(nix eval --json "$@" path:.#lib.hostDeclarations)
+# Both manifests import linux.nix, which selects their locally populated examples group.
+nix eval --json "$@" path:.#lib.hostSettings --apply 'hosts:
+  hosts.example.programs.viewer.reason == "group"
+  && !(hosts.example.programs ? example-formula)
+  && hosts.arm.programs.example-formula.reason == "group"
+  && !(hosts.arm.programs ? viewer)' | jq -e . >/dev/null
+printf '%s' "$declarations" | jq -e 'keys == ["arm", "example", "home", "mac"] and
+  .home.homeModules and (.home.systemModules | not) and .mac.systemModules and (.mac.homeModules | not) and
+  .home.environment == {wsl: true, graphical: false, integrations: {}}' >/dev/null
+printf '%s' "$declarations" | jq -r 'to_entries[] | [.key, .value.constructor] | @tsv' |
+  while IFS="$(printf '\t')" read -r name constructor; do
+    case "$constructor" in
+      mkNixos) selector="nixosConfigurations.\"$name\".config.system.build.toplevel.drvPath" ;;
+      mkDarwin) selector="darwinConfigurations.\"$name\".config.system.build.toplevel.drvPath" ;;
+      mkHome) selector="homeConfigurations.\"$name\".activationPackage.drvPath" ;;
+      *) echo "unknown constructor for $name: $constructor" >&2; exit 1 ;;
+    esac
+    printf '→ %s (%s)\n' "$name" "$constructor"
+    nix eval --raw "$@" "path:.#$selector" >/dev/null
+  done
+# A system package-only supplier places the actual package on both platforms.
+cat > system-hello.nix <<'NIX'
+{
+  extraPrograms = [{
+    id = "fixture-hello";
+    group = "examples";
+    supply = {deployment = "system"; providers.nix = {identifier = "hello"; packageOnly = true;};};
+  }];
+  programs.fixture-hello.enable = true;
+}
+NIX
+for pair in 'example nixosConfigurations' 'mac darwinConfigurations'; do
+  name=${pair% *}
+  namespace=${pair#* }
+  mv "hosts/$name/host.nix" "hosts/$name/original.nix"
+  echo '{ imports = [./original.nix]; profiles = [../../system-hello.nix]; }' > "hosts/$name/host.nix"
+  nix eval --json "$@" "path:.#$namespace.$name.config" --apply 'c: let
+    h = c.home-manager.users.example;
+    hello = builtins.filter (p: (p.pname or "") == "hello");
+  in h.providerTools.catalogInventory.fixture-hello.selected
+    && builtins.length (hello c.environment.systemPackages) == 1 && hello h.home.packages == []' | jq -e . >/dev/null
+  mv "hosts/$name/original.nix" "hosts/$name/host.nix"
+done
+# Readiness should only see home modules contributed by the host.
+mkdir hosts/plain hosts/profiled
+echo '{programs.fzf.enable = false;}' > no-fzf.nix
+echo '{ imports = [../home/host.nix]; }' > hosts/plain/host.nix
+cat > hosts/profiled/host.nix <<'NIX'
+{
+  imports = [../plain/host.nix {homeModules = [({pkgs, ...}: {home.packages = [pkgs.fzf];})];}];
+  profiles = [../../no-fzf.nix];
+}
+NIX
+nix eval --json "$@" path:.#lib.hostDeclarations > declarations.json
+for name in plain profiled; do
+  jq --arg name "$name" '.[$name]' declarations.json > declaration.json
+  "$provider_root/tool/standalone-readiness" --declaration declaration.json > readiness.json
+  jq -e --arg name "$name" 'any(.conditions[]; .id == "host-modules") == ($name == "profiled")' readiness.json >/dev/null
+done
+nix eval --json "$@" path:.#homeConfigurations.plain.config --apply 'h:
+  builtins.pathExists (h.providerTools.captureRoot + "/flake.nix")' | jq -e . >/dev/null
+nix eval --json "$@" path:.#lib.hostSettings.profiled --apply 's: let p = s.programs.fzf; in
+  p.supported && p.available && p.explicit == false && !p.selected
+  && builtins.any (r: r.source == "native-home") s.nativePackages.fzf' | jq -e . >/dev/null
+# Integrations merge by name across imports. Inspect the realized settings.
+mkdir hosts/session
+cat > hosts/session/host.nix <<'NIX'
+{lib, ...}: {
+  platform = "nixos";
+  system = "x86_64-linux";
+  user = "example";
+  git = {name = "Example"; email = "example@example.invalid";};
+  extraIntegrations = {
+    example = {
+      targets = ["nixos"];
+      graphical = true;
+      options.label = lib.mkOption {type = lib.types.str;};
+      modules = {settings, target}: {
+        homeModules = [{home.sessionVariables.EXAMPLE_LABEL = settings.label;}];
+        systemModules = [{environment.variables.EXAMPLE_TARGET = target;}];
+      };
+    };
+    unused = {targets = ["nixos"]; modules = _: throw "unselected integration was evaluated";};
+  };
+  profiles = [../../no-fzf.nix ../../session.nix];
+  systemModules = [({pkgs, ...}: {environment.systemPackages = [pkgs.fzf];})];
+}
+NIX
+cat > session.nix <<'NIX'
+{
+  environment.graphical = true;
+  environment.integrations.example.label = "from-host";
+  imports = [{environment.integrations.niriSession.koreanInput = true;}];
+  environment.integrations.niriSession = {
+    login.rememberSession = true;
+    idle = {displayOffAfter = 40; lockAfter = 90;};
+    recoverAfterHeadless = true;
+    fileAssociations = true;
+  };
+}
+NIX
+nix eval --json "$@" path:.#nixosConfigurations.session.config --apply 'c: let
+  h = c.home-manager.users.example;
+  mime = h.xdg.mimeApps.defaultApplications;
+in h.home.sessionVariables.EXAMPLE_LABEL == "from-host"
+  && c.environment.variables.EXAMPLE_TARGET == "nixos"
+  && builtins.match ".*tuigreet --remember --remember-user-session --cmd niri-session" c.services.greetd.settings.default_session.command != null
+  && map (entry: entry.timeout) h.services.hypridle.settings.listener == [40 90]
+  && builtins.any (p: p.pname == "fcitx5-hangul") h.i18n.inputMethod.fcitx5.addons
+  && h.i18n.inputMethod.fcitx5.settings.inputMethod."Groups/0".DefaultIM == "hangul"
+  && builtins.elem "dconfSettings" h.home.activation.reloadDconfServices.before
+  && builtins.elem "onFilesChange" h.home.activation.discardStaleXDisplay.before
+  && mime."inode/directory" == ["thunar.desktop"] && !(mime ? "image/png")' | jq -e . >/dev/null
+nix eval --json "$@" path:.#lib.hostSettings.session --apply 's: let p = s.programs.fzf; in
+  p.supported && p.available && !p.selected
+  && builtins.any (r: r.source == "native-system") s.nativePackages.fzf' | jq -e . >/dev/null
+# Only the NixOS WSL manifest receives system integration.
+nix eval --json "$@" path:.#nixosConfigurations.example.options --apply 'o: !(o ? wsl.enable)' | jq -e . >/dev/null
+mkdir hosts/wsl
+cat > hosts/wsl/host.nix <<'NIX'
+{
+  platform = "nixos";
+  system = "x86_64-linux";
+  user = "example";
+  git = {name = "Example"; email = "example@example.invalid";};
+  profiles = [../../wsl.nix];
+}
+NIX
+nix eval --json "$@" path:.#nixosConfigurations.wsl.config --apply 'c:
+  c.wsl.enable && c.wsl.defaultUser == "example" && c.users.users.example.isNormalUser' | jq -e . >/dev/null
+# Report the dependency path through the public host declaration.
+mv hosts/home/host.nix hosts/home/original.nix
+echo '{programs.uv.enable = false;}' > no-uv.nix
+check_tool_conflict() {
+  if nix eval --raw --no-write-lock-file path:.#homeConfigurations.home.activationPackage.drvPath > refusal 2>&1; then
+    echo "expected tool dependency failure" >&2; exit 1
+  fi
+  grep -F "$1" refusal >/dev/null || { cat refusal >&2; exit 1; }
+}
+cat > hosts/home/host.nix <<'NIX'
+{ imports = [./original.nix]; profiles = [../../no-uv.nix]; }
+NIX
+check_tool_conflict 'program ruff -> channel uv-tool -> program uv: explicitly disabled'
+cat > hosts/home/host.nix <<'NIX'
+{
+  imports = [./original.nix];
+  programExtensions.uv.providers.uv-tool.identifier = "uv";
+  profiles = [../../uv-channel.nix];
+}
+NIX
+echo '{programs.uv.provider = "uv-tool";}' > uv-channel.nix
+check_tool_conflict 'program ruff -> channel uv-tool -> program uv -> channel uv-tool: cyclic tool dependency'
+mv hosts/home/original.nix hosts/home/host.nix
+# Directory discovery and schema errors must be visible through normal inventory evaluation.
+refuses() {
+  if nix eval --no-write-lock-file --json path:.#lib.hostDeclarations > refusal 2>&1; then
+    echo "expected the host API to reject: $1" >&2
+    exit 1
+  fi
+  grep -F "$1" refusal >/dev/null || { cat refusal >&2; exit 1; }
+}
+test "$(nix eval --json "$@" path:.#nixosConfigurations.example.config.home-manager.users.example.programs.git.settings.pull.rebase)" = true
+echo '{}' > hosts/flat.nix
+refuses 'flat.nix must be a host directory'
+rm hosts/flat.nix
+mkdir hosts/incomplete
+refuses 'Host incomplete requires a regular host.nix'
+rmdir hosts/incomplete
+echo '{}' > hosts/home/system.nix
+refuses 'Standalone home home cannot declare system modules'
+rm hosts/home/system.nix
+mv hosts/home/host.nix hosts/home/original.nix
+# Machine facts can choose profiles. The false branch must stay unselected.
+echo '{ programs.git = {enable = true; preferences = ["linearHistory"];}; }' > conditional-git.nix
+cat > hosts/home/host.nix <<'NIX'
+{config, lib, ...}: {
+  imports = [./original.nix];
+  profiles = lib.optionals (config.system == "x86_64-linux") [../../conditional-git.nix]
+    ++ lib.optionals (config.system == "aarch64-linux") [../../invalid-environments/unknown.nix];
+}
+NIX
+test "$(nix eval --json "$@" path:.#homeConfigurations.home.config.programs.git.settings.pull.rebase)" = true
+echo '{system = "x86_64-linux";}' > provides-system.nix
+cat > hosts/home/host.nix <<'NIX'
+{config, lib, ...}: {
+  platform = "home";
+  profiles = lib.optionals (config.system == "x86_64-linux") [../../provides-system.nix];
+}
+NIX
+refuses 'Declare system in the machine'
+nix eval --raw "$@" path:.#nixosConfigurations.example.config.system.build.toplevel.drvPath >/dev/null
+# Machine declarations and transitive machine imports cannot select catalog programs.
+for selection in 'programs.fzf.enable = true;' 'groups.text = true;' 'channels.extra = ["nix"];' 'environment.graphical = false;' 'environment.integrations.sshClient = {};'; do
+  echo "{ imports = [./original.nix]; $selection }" > hosts/home/host.nix
+  refuses 'in a host profile'
+done
+echo '{lib, ...}: { config = lib.mkMerge [{programs.git.enable = true;}]; }' > machine-policy.nix
+echo '{ imports = [./original.nix ../../machine-policy.nix]; }' > hosts/home/host.nix
+refuses 'in a host profile'
+echo '{lib, ...}: { config = lib.mkMerge [{environment.wsl = true;}]; }' > machine-policy.nix
+refuses "select 'environment' in a host profile"
+# The same malformed machine must fail on its own output but spare its peers.
+check_tool_conflict "select 'environment' in a host profile"
+mkdir hosts/independent
+echo '{ imports = [../home/original.nix]; }' > hosts/independent/host.nix
+nix eval --raw "$@" path:.#homeConfigurations.independent.activationPackage.drvPath >/dev/null
+echo '{ imports = [./original.nix]; profiles = [./missing-profile.nix]; }' > hosts/home/host.nix
+refuses "Missing host profile:"
+nix eval --raw "$@" path:.#homeConfigurations.independent.activationPackage.drvPath >/dev/null
+rm hosts/independent/host.nix
+rmdir hosts/independent
+echo '{groups.missingGroup = false;}' > invalid-group.nix
+echo '{ imports = [./original.nix]; profiles = [../../invalid-group.nix]; }' > hosts/home/host.nix
+refuses 'groups.missingGroup'
+nix eval --json "$@" path:.#lib.hostCatalogs.home --apply 'c:
+  c.groups ? examples && !(c.groups ? missingGroup)' | jq -e . >/dev/null
+cat > hosts/home/host.nix <<'NIX'
+{
+  imports = [./original.nix];
+  profiles = [../../zellij.nix];
+  programExtensions.zellij.preferences.ignoreScratch.programs.git.ignores = ["fixture-scratch"];
+  programExtensions.zellij.files.example = {target.home = ".example"; source = ./host.nix;};
+}
+NIX
+cat > zellij.nix <<'NIX'
+{
+  imports = [{programs.zellij.preferences = ["ignoreScratch"];}];
+  programs.zellij = {enable = true; preferences = ["ignoreScratch"]; files.typo.mode = "editable";};
+}
+NIX
+refuses 'programs.zellij.files.typo'
+# Discover extensions even on the invalid host. Other hosts' reports stay usable.
+nix eval --json "$@" path:.#lib.hostCatalogs.home --apply 'c:
+  c.programs.zellij.files.example.mode == "symlink" && c.programs ? semver' | jq -e . >/dev/null
+nix eval --json "$@" path:.#lib.hostSettings.example --apply 's:
+  s.programs.git.appliedPreferences == ["linearHistory"]
+  && s.programs.git.reason == "program" && s.programs.viewer.supply.identifier == "org.example.Viewer"
+  && s.programs.bat.managedFiles.note.mode == "symlink" && s.programs.mise.reason == "dependency"
+  && s.channelRequests.flatpak == {explicit = false; programs = ["viewer"];}
+  && builtins.elem "flatpak" s.channels' | jq -e . >/dev/null
+sed 's/files.typo/files.example/' zellij.nix > valid-profile.nix
+mv valid-profile.nix zellij.nix
+test "$(nix eval --json "$@" path:.#homeConfigurations.home.config.providerTools.editableTargets | jq 'index(".example") != null')" = true
+nix eval --json "$@" path:.#homeConfigurations.home.config --apply 'h:
+  h.providerTools.programs.zellij.preferences == ["ignoreScratch"]
+  && builtins.filter (v: v == "fixture-scratch") h.programs.git.ignores == ["fixture-scratch"]' | jq -e . >/dev/null
+echo '{unknownField = true;}' > hosts/home/host.nix
+refuses 'unknownField'
+echo '{platform = "invalid";}' > hosts/home/host.nix
+refuses 'invalid'
+"$provider_root/tool/checks/standalone-readiness-test"
+printf '✓ host directory consumer matrix and declaration schema\n'

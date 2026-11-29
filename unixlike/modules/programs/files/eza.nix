@@ -1,7 +1,8 @@
-_: {
+import ../../../api/define-program.nix {
   # a modern replacement for `ls`
-  programCatalog.eza = {
-    profiles = ["shared"];
+  id = "eza";
+  group = "files";
+  supply = {
     nativeEnable = ["programs" "eza" "enable"];
     providers.nix.identifier = "eza";
   };
@@ -11,7 +12,7 @@ _: {
     ...
   }: {
     programs.eza = {
-      enable = lib.mkDefault config.providerTools.programs.eza.enable;
+      enable = lib.mkDefault config.providerTools.programs.eza.nixSelected;
       enableZshIntegration = lib.mkDefault true;
       git = lib.mkDefault true;
     };

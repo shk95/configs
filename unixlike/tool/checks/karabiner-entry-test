@@ -21,7 +21,7 @@ import sys
 import tempfile
 
 source, just = Path(sys.argv[1]), sys.argv[2]
-assert (source / "unixlike/tool/darwin-capture/README.md").is_file()
+assert (source / "unixlike/api/README.md").is_file()
 git_binary = shutil.which("git")
 assert git_binary
 with tempfile.TemporaryDirectory(prefix="karabiner-entry-") as directory:
@@ -51,10 +51,9 @@ with tempfile.TemporaryDirectory(prefix="karabiner-entry-") as directory:
     shutil.copyfile(source / "Justfile", repo / "Justfile")
     for relative, label in [
         ("tool/version-control/commit", "commit"),
-        ("unixlike/modules/programs/desktop-tools/karabiner/tool", "legacy-projection"),
-        ("unixlike/tool/checks/karabiner-test", "projection-fixture"),
-        ("unixlike/tool/darwin-capture/adapter.py", "adapter"),
-        ("unixlike/tool/darwin-capture/engine.py", "new-cli")]:
+        ("unixlike/modules/programs/desktop-tools/karabiner/tool", "example-check"),
+        ("unixlike/modules/programs/desktop-tools/karabiner/adapter.py", "adapter"),
+        ("unixlike/modules/programs/desktop-tools/karabiner/engine.py", "new-cli")]:
         spy(repo / relative, label)
     for command in ["nix", "darwin-capture", "defaults", "plutil", "karabiner_cli"]:
         spy(work / "bin" / command, command)
@@ -91,12 +90,10 @@ with tempfile.TemporaryDirectory(prefix="karabiner-entry-") as directory:
         return run([just, "--justfile", str(repo / "Justfile"), *args], input=input)
     listing = invoke("--list")
     assert listing.returncode == 0
-    for recipe in ["karabiner-capture", "karabiner-check", "karabiner-test"]:
-        assert recipe in listing.stdout
-    for recipe, command in [("karabiner-check", "unixlike/modules/programs/desktop-tools/karabiner/tool check"),
-                            ("karabiner-test", "unixlike/tool/checks/karabiner-test")]:
-        shown = invoke("--show", recipe)
-        assert shown.returncode == 0 and command in shown.stdout
+    assert "karabiner-capture" not in listing.stdout
+    assert "karabiner-check" in listing.stdout and "karabiner-test" not in listing.stdout
+    shown = invoke("--show", "karabiner-check")
+    assert shown.returncode == 0 and "unixlike/modules/programs/desktop-tools/karabiner/tool check" in shown.stdout
     unchanged()
     attacks = [f'; touch {shlex.quote(str(sentinel))}; #',
                f'$(touch {shlex.quote(str(sentinel))})',
@@ -111,25 +108,16 @@ with tempfile.TemporaryDirectory(prefix="karabiner-entry-") as directory:
                    ["--help"], ["--yes"], ["--unknown", "yes"], *[[argument] for argument in attacks]]
     for arguments in invocations:
         result = invoke("karabiner-capture", *arguments)
-        assert result.returncode == 1, (arguments, result.returncode, result.stderr)
-        assert "karabiner-capture is retired." in result.stderr, result.stderr
-        assert "unixlike/tool/darwin-capture/README.md" in result.stderr
-        assert "explicit host-owned document destinations" in result.stderr
+        assert result.returncode != 0 and "does not contain" in result.stderr
         unchanged()
-    # Just's own --dry-run is a successful preview, not legacy recipe execution.
     preview = invoke("--dry-run", "karabiner-capture", "--publish", attacks[0])
-    assert preview.returncode == 0
-    assert "karabiner-capture is retired." in preview.stderr
-    assert "tool/version-control/commit" not in preview.stderr
-    assert attacks[0] not in preview.stderr
+    assert preview.returncode != 0 and "does not contain" in preview.stderr
     unchanged()
     # Positive retained delegation uses only disposable spies, never real readers.
-    for recipe, expected in [("karabiner-check", ["legacy-projection", "check"]),
-                             ("karabiner-test", ["projection-fixture", ""])]:
-        result = invoke(recipe, input="")
-        assert result.returncode != 0
-        assert trace.read_text().splitlines() == expected
-        trace.unlink()
-        unchanged()
-print("✓ actual pinned Just entry refusal, inert global preview, retained delegation and full-state invariance")
+    result = invoke("karabiner-check", input="")
+    assert result.returncode != 0
+    assert trace.read_text().splitlines() == ["example-check", "check"]
+    trace.unlink()
+    unchanged()
+print("✓ actual pinned Just entry refusal, absent publication recipe, retained delegation and full-state invariance")
 PY

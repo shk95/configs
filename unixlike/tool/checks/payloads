@@ -73,12 +73,20 @@ fi
 
 [ "$coverage" -eq 0 ] || exit 1
 
-unknown=$(cut -f1 "$work/declared" | sort -u | grep -vxE 'json|kdl|lua|powershell|shell' || true)
+unknown=$(cut -f1 "$work/declared" | sort -u | grep -vxE 'bash|javascript|json|kdl|lua|powershell|python|shell' || true)
 [ -z "$unknown" ] || fail "declared format has no validator here: $(echo $unknown)"
 
 paths_for() {
   awk -F'\t' -v want="$1" -v root="$root" '$1 == want { print root "/" $2 }' "$work/declared"
 }
+
+for file in $(paths_for javascript); do
+  nix shell --inputs-from "path:$repo" nixpkgs#nodejs -c node --check "$file" || exit 1
+done
+
+for file in $(paths_for python); do
+  nix shell --inputs-from "path:$repo" nixpkgs#python3 -c env PYTHONPYCACHEPREFIX="$work/pycache" python3 -m py_compile "$file" || exit 1
+done
 
 lua=$(paths_for lua)
 if [ -n "$lua" ]; then
@@ -105,9 +113,7 @@ if [ -n "$kdl" ]; then
   done
 fi
 
-# The Unix-like copy of the profile is deployed to Unix-like homes by
-# modules/programs/terminal/powershell/module.nix, so pwsh here is the native parser for it rather than
-# a foreign syntax check standing in for Windows evidence.
+# Parse declared Unix-like PowerShell payloads with their native interpreter.
 powershell=$(paths_for powershell)
 if [ -n "$powershell" ]; then
   printf '→ powershell\n'
@@ -127,6 +133,11 @@ fi
 # read, exactly like a data payload, so it is declared and parsed here too.
 # POSIX sh is the shell its own header names, and `sh -n` is that shell's
 # parser rather than a stand-in for it.
+bash_files=$(paths_for bash)
+for file in $bash_files; do
+  bash -n "$file" || fail "bash rejected '$file'."
+done
+
 shell=$(paths_for shell)
 if [ -n "$shell" ]; then
   printf '→ shell\n'

@@ -1,6 +1,7 @@
-_: {
-  programCatalog.btop = {
-    profiles = ["shared"];
+import ../../../api/define-program.nix {
+  id = "btop";
+  group = "system";
+  supply = {
     nativeEnable = ["programs" "btop" "enable"];
     providers.nix.identifier = "btop";
   };
@@ -19,7 +20,7 @@ _: {
     # theme_background=false the terminal still owns the page background.
     # Reserve ochre for elevated temperature; ordinary graphs stay cool.
     programs.btop = {
-      enable = lib.mkDefault config.providerTools.programs.btop.enable;
+      enable = lib.mkDefault config.providerTools.programs.btop.nixSelected;
     };
   };
 }

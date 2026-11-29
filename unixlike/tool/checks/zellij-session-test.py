@@ -21,11 +21,12 @@ class LiveSession(unittest.TestCase):
             raise RuntimeError("pinned native Zellij is required; run editable-files-test")
         source = subprocess.check_output(["nix", "eval", "--raw", "--impure", "--expr", '''
           let
-            p = builtins.getFlake (toString ./unixlike);
+            p = builtins.getFlake ("path:" + toString ./unixlike);
+            fixture = import ./unixlike/tool/checks/fixtures/environments.nix {provider=p;};
             args = { system = builtins.currentSystem; user = "example"; git = {name="Example"; email="example@example.invalid";}; };
             home = if p.inputs.nixpkgs.lib.hasSuffix "-darwin" builtins.currentSystem then
-              (p.lib.mkDarwin (args // {systemModules = [{system.primaryUser="example"; users.users.example.home="/Users/" + "example";}];})).config.home-manager.users.example
-            else (p.lib.mkHome (args // {homeDirectory="/home/" + "example"; environment.graphical=false;})).config;
+              (fixture.mac (args // {systemModules = [{system.primaryUser="example"; users.users.example.home="/Users/" + "example";}];})).config.home-manager.users.example
+            else (fixture.home (args // {homeDirectory="/home/" + "example"; environment.graphical=false;})).config;
           in home.programs.zsh.initContent
         '''], text=True)
         cls.function = re.search(r"(?ms)^zellij\(\) \{\n.*?^\}", source).group()

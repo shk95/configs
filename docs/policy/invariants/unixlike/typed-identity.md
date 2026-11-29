@@ -1,10 +1,8 @@
 id: unixlike/typed-identity
-statement: Host identity reaches provider composition through typed constructor inputs, never through untyped arguments passed around the module system; the provider's local values are synthetic fixtures.
+statement: Provider modules use typed read-only account and Git identity options populated from the host declaration.
 rationale: docs/policy/architecture.md § Unix-like domain
-enforced-by: schema unixlike/modules/flake/configurations.nix
-enforced-by: fixture unixlike/tool/checks/provider-api-test
+enforced-by: schema unixlike/modules/environments/shared/identity.nix
+enforced-by: fixture unixlike/tool/checks/flake-test
 
-`configurations.nix` validates public constructor arguments and creates the
-synthetic examples. The evaluator refuses a wrong shape before composing a
-configuration. Real values remain in the consumer. The accepted interface is
-recorded in `docs/policy/decisions/unixlike/public-environment-host-boundary.md`.
+The host declaration module validates the host declaration and passes the selected
+identity to the program environment. Real identities live in the host repository.

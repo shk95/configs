@@ -4,27 +4,6 @@
 default:
     @just --list
 
-# Compatibility helpers never select a synthetic provider output as a host.
-[private]
-_provider-host-refusal:
-    @echo 'This flake exports synthetic fixtures only. Use the host flake in configs-hosts.' >&2; exit 1
-
-[private]
-_home-target:
-    @just _provider-host-refusal
-
-[private]
-_darwin-target:
-    @just _provider-host-refusal
-
-[private]
-_nixos-target host="":
-    @just _provider-host-refusal
-
-[private]
-_nixos-host:
-    @just _provider-host-refusal
-
 # Inspect the broader clone/host capability inventory.
 [group('environment')]
 doctor:
@@ -58,69 +37,15 @@ lint:
 payloads:
     unixlike/tool/checks/payloads
 
-# The same check plus the fixtures that prove it rejects what it must.
-[group('provider-verification')]
-payloads-test:
-    unixlike/tool/checks/payloads-test
-
-# Prove each Unix-like check reports a missing Nix as unverified, not failed.
-[group('provider-verification')]
-prerequisite-test:
-    unixlike/tool/checks/prerequisite-test
-
-# Prove the flake's typed identity and class composition refuse what they must.
-[group('provider-verification')]
-flake-test:
-    unixlike/tool/checks/flake-test
-
-# Prove a feature file names no host and forces no value, and that the check refuses one that does.
-[group('provider-verification')]
-composition-test:
-    unixlike/tool/checks/composition-test
-
-# Prove what the evaluation check reaches, refuses and builds.
-[group('provider-verification')]
-eval-coverage-test:
-    unixlike/tool/checks/eval-coverage-test
-
 # Compose every host in walk order and reversed; the toplevels must match.
 [group('provider-verification')]
 import-order:
     unixlike/tool/checks/import-order
 
-# The same check plus the order-dependent pair it must refuse.
-[group('provider-verification')]
-import-order-test:
-    unixlike/tool/checks/import-order-test
-
 # Run provider contract, payload, tooling and synthetic composition checks.
 [group('provider-verification')]
 test:
     unixlike/tool/checks/test
-
-# Compatibility refusal: real hosts belong to configs-hosts.
-[group('compatibility')]
-home-eval:
-    @just _provider-host-refusal
-
-# Compatibility refusal: real hosts belong to configs-hosts.
-[group('compatibility')]
-home-build:
-    @just _provider-host-refusal
-
-# Compatibility refusal: real hosts belong to configs-hosts.
-[group('compatibility')]
-home-switch:
-    @just _provider-host-refusal
-
-# Compatibility refusal: real hosts belong to configs-hosts.
-[group('compatibility')]
-home-bootstrap: home-switch
-
-# Compatibility refusal: real hosts belong to configs-hosts.
-[group('compatibility')]
-home-news:
-    @just _provider-host-refusal
 
 # List all home-manager generations
 [group('host-observation')]
@@ -148,30 +73,6 @@ upp input:
 fmt:
     cd {{ quote(justfile_directory() + "/unixlike") }} && nix fmt .
 
-# Compatibility refusal: real hosts belong to configs-hosts.
-[group('compatibility')]
-darwin-eval:
-    @just _provider-host-refusal
-
-# Compatibility refusal: real hosts belong to configs-hosts.
-[group('compatibility')]
-darwin-build:
-    @just _provider-host-refusal
-
-# Compatibility refusal: real hosts belong to configs-hosts.
-[group('compatibility')]
-darwin-check: darwin-eval darwin-build
-
-# Compatibility refusal: real hosts belong to configs-hosts.
-[group('compatibility')]
-darwin-bootstrap:
-    @just _provider-host-refusal
-
-# Compatibility refusal: real hosts belong to configs-hosts.
-[group('compatibility')]
-darwin-switch:
-    @just _provider-host-refusal
-
 # List nix-darwin generations on an already configured Mac.
 [group('host-observation')]
 darwin-generations:
@@ -182,55 +83,10 @@ darwin-generations:
 karabiner-check:
     unixlike/modules/programs/desktop-tools/karabiner/tool check
 
-# Retired publication entry; use explicit pinned host-document preview/review/save.
-[group('compatibility')]
-karabiner-capture *args:
-    @echo 'karabiner-capture is retired. Use the pinned preview/review/save workflow in unixlike/tool/darwin-capture/README.md with explicit host-owned document destinations; connect and publish them separately.' >&2; exit 1
-
-# Prove the Karabiner projection tolerates runtime members and refuses drift.
-[group('provider-verification')]
-karabiner-test:
-    unixlike/tool/checks/karabiner-test
-
 # Garbage collect unused nix store entries older than 7 days
 [group('host-maintenance')]
 gc:
     nix-collect-garbage --delete-older-than 7d
-
-# Compatibility refusal: real hosts belong to configs-hosts.
-[group('compatibility')]
-nixos-eval host="":
-    @just _provider-host-refusal
-
-# Compatibility refusal: real hosts belong to configs-hosts.
-[group('compatibility')]
-nixos-build host="":
-    @just _provider-host-refusal
-
-# Compatibility refusal: real hosts belong to configs-hosts.
-[group('compatibility')]
-nixos-test:
-    @just _provider-host-refusal
-
-# Compatibility refusal: real hosts belong to configs-hosts.
-[group('compatibility')]
-nixos-switch:
-    @just _provider-host-refusal
-
-# Compatibility refusal: real hosts belong to configs-hosts.
-[group('compatibility')]
-nixos-rollback:
-    @just _provider-host-refusal
-
-# Compatibility refusal: real hosts belong to configs-hosts.
-[group('compatibility')]
-nixos-generations:
-    @just _provider-host-refusal
-
-# Compatibility refusal: real hosts belong to configs-hosts.
-[group('compatibility')]
-nixos-tarball host="":
-    @just _provider-host-refusal
 
 # Copy the rootfs archive somewhere `wsl --import` will actually read it
 [group('host-transfer')]
@@ -261,12 +117,12 @@ switch-shell:
     set -euo pipefail
 
     if [ -e /etc/NIXOS ]; then
-      echo "NixOS selects the login shell in unixlike/modules/foundation/shell/wsl.nix; nothing to switch here." >&2
+      echo "The NixOS host configuration selects the login shell." >&2
       exit 1
     fi
 
     case "$(uname -s)" in
-      # Registered in /etc/shells by unixlike/modules/foundation/shell/darwin.nix; the store path
+      # Registered in /etc/shells by the Darwin host configuration. The store path
       # behind it changes with every zsh update, this one does not.
       Darwin) TARGET_SHELL="/run/current-system/sw/bin/zsh" ;;
       # The standalone Home Manager profile.
@@ -294,55 +150,48 @@ switch-shell:
 # Write the local consumer checkout/host connection in Git metadata.
 [group('consumer-development')]
 dev-connect consumer host:
-    @unixlike/tool/dev-host/run connect {{ quote(consumer) }} {{ quote(host) }}
+    @unixlike/tool/dev-host/main.py connect {{ quote(consumer) }} {{ quote(host) }}
 
 # Disconnect local consumer development.
 [group('consumer-development')]
 dev-disconnect:
-    @unixlike/tool/dev-host/run disconnect
+    @unixlike/tool/dev-host/main.py disconnect
 
 # Read development state without initializing a session.
 [group('consumer-development')]
 dev-info:
-    @unixlike/tool/dev-host/run info
+    @unixlike/tool/dev-host/main.py info
 
 # Write a local development recipe from the supplied file.
 [group('consumer-development')]
 dev-configure recipe:
-    @unixlike/tool/dev-host/run configure {{ quote(recipe) }}
+    @unixlike/tool/dev-host/main.py configure {{ quote(recipe) }}
 
 # Evaluate the connected consumer using the local provider.
 [group('consumer-development')]
 [positional-arguments]
 dev-eval *args:
-    @unixlike/tool/dev-host/run eval "$@"
+    @unixlike/tool/dev-host/main.py eval "$@"
 
 # Build the connected consumer using the local provider.
 [group('consumer-development')]
 [positional-arguments]
 dev-build *args:
-    @unixlike/tool/dev-host/run build "$@"
+    @unixlike/tool/dev-host/main.py build "$@"
 
 # Explicit activation of the connected consumer using the local provider.
 [group('consumer-development')]
 dev-apply:
-    @unixlike/tool/dev-host/run apply
+    @unixlike/tool/dev-host/main.py apply
 
 # Verify the connected consumer using the local provider.
 [group('consumer-development')]
 [positional-arguments]
 dev-verify *args:
-    @unixlike/tool/dev-host/run verify "$@"
+    @unixlike/tool/dev-host/main.py verify "$@"
 
 # Review with --plan; execute/resume the reviewed publication with --execute.
 [group('consumer-development')]
 [positional-arguments]
 dev-promote *args:
-    @unixlike/tool/dev-host/run promote "$@"
-
-# Compatibility aliases retain their destinations.
-alias bootstrap := home-bootstrap
-alias build := home-build
-alias switch := home-switch
-alias news := home-news
-alias generations := home-generations
+    @unixlike/tool/dev-host/main.py promote "$@"

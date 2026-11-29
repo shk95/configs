@@ -1,7 +1,7 @@
 {
-  "previous": "unixlike-v3.1.3",
-  "version": "3.1.4",
-  "summary": "Refresh permitted Unix-like inputs.",
-  "compatibility": "patch",
-  "migration": ""
+  "previous": "unixlike-v3.1.4",
+  "version": "4.0.0",
+  "summary": "Supply an independent program catalog and a host composition API in one Unix-like flake.",
+  "compatibility": "breaking",
+  "migration": "Pin the Unix-like configs release and call inputs.configs.lib.mkHostFlake with the consumer inputs. Set hostDirectory and give each host a directory with host.nix and its native modules. Move catalog program, group, channel and environment selections into profile modules. Set environment.graphical = true in desktop profiles. Select the sshClient and readline integrations in profiles that need the previous shared defaults. List their names (from shared/profiles) or paths in the host profiles field. Profiles compose other profiles with imports. Select environment integrations by name in an attribute set, with {} for defaults or the integration settings as the value. Remove host state-version assignments and review persistent service data before adopting the unified NixOS 26.11 baseline. Replace package-name exclusions with programs.<id>.enable = false and the agents switch with groups.agents = true. Select terminal-emulators for Ghostty and WezTerm, terminal-multiplexers for tmux and Zellij, shell for Starship, and terminal-toys for cmatrix and cowsay. Select browsers and git-tools where those programs are wanted. Inspect lib.contract for the full group membership and program supply."
 }

@@ -1,6 +1,7 @@
-_: {
-  programCatalog.just = {
-    profiles = ["shared"];
+import ../../../api/define-program.nix {
+  id = "just";
+  group = "development";
+  supply = {
     providers.nix = {
       identifier = "just";
       packageOnly = true;

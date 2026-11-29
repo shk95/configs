@@ -1,5 +1,5 @@
 id: unixlike/provider-entry-boundary
-statement: Unix-like provider source operations bind the provider's flake, retained real-host compatibility routes refuse synthetic targets, and discovery distinguishes those refusals from active consumer and host utility operations.
+statement: Unix-like provider operations bind the provider flake. The provider exposes no machine activation or generation selection recipes.
 rationale: docs/policy/architecture.md § Unix-like domain
 enforced-by: schema Justfile
 enforced-by: fixture unixlike/tool/checks/just-entry-test

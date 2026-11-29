@@ -1,6 +1,7 @@
-_: {
-  programCatalog.font-hack-nerd-font = {
-    profiles = [];
+import ../../../api/define-program.nix {
+  id = "font-hack-nerd-font";
+  group = "fonts";
+  supply = {
     platforms = ["aarch64-darwin"];
     kind = "font";
     providers.homebrew = {

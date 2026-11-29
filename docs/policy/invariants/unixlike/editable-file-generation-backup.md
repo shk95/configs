@@ -1,8 +1,8 @@
 id: unixlike/editable-file-generation-backup
 statement: Configuration files use immutable declarative deployment by default, while each explicitly selected writable text file is replaced with the incoming generation after preserving any existing contents as a numbered diff relative to that incoming source, without overwriting prior backups.
 rationale: AGENTS.md § Goal and authority
-enforced-by: schema unixlike/modules/foundation/editable-files.nix
-enforced-by: tool unixlike/tool/editable-files
+enforced-by: schema unixlike/api/files/editable-files.nix
+enforced-by: tool unixlike/api/files/editable-files
 enforced-by: fixture unixlike/tool/checks/editable-files-test
 enforced-by: fixture unixlike/tool/checks/editable-files-test.py
 enforced-by: fixture unixlike/tool/checks/zellij-session-test.py

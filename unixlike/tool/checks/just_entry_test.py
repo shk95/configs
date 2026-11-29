@@ -35,7 +35,7 @@ class JustEntry(unittest.TestCase):
         for name in ['nix', 'sudo', 'nixos-rebuild', 'darwin-rebuild', 'home-manager',
                      'nix-collect-garbage', 'chsh', 'defaults', 'plutil']:
             self.spy(self.bin / name)
-        for relative in ['unixlike/tool/dev-host/run', 'unixlike/tool/refresh-inputs',
+        for relative in ['unixlike/tool/dev-host/main.py', 'unixlike/tool/refresh-inputs',
                          'unixlike/modules/programs/desktop-tools/karabiner/tool']:
             self.spy(self.repo / relative)
 
@@ -60,7 +60,7 @@ class JustEntry(unittest.TestCase):
                 None if path.is_dir() else path.read_bytes())
                 for path in self.repo.rglob('*')}
 
-    def test_menu_distinguishes_work_and_preserves_compatibility_aliases(self):
+    def test_provider_menu_exposes_current_operations(self):
         result = self.invoke('--dump', '--dump-format', 'json')
         self.assertEqual(result.returncode, 0, result.stderr)
         data = json.loads(result.stdout)
@@ -69,13 +69,10 @@ class JustEntry(unittest.TestCase):
                     'home-generations': 'host-observation', 'darwin-generations': 'host-observation',
                     'karabiner-check': 'host-observation', 'gc': 'host-maintenance',
                     'switch-shell': 'host-maintenance', 'nixos-stage': 'host-transfer'}
-        expected.update({name: 'compatibility' for name in REFUSALS})
+        self.assertTrue(set(REFUSALS).isdisjoint(data['recipes']))
         for name, group in expected.items():
             self.assertIn({'group': group}, data['recipes'][name]['attributes'])
-        self.assertEqual({name: value['target'] for name, value in data['aliases'].items()},
-                         dict(bootstrap='home-bootstrap', build='home-build',
-                              generations='home-generations', news='home-news', switch='home-switch'))
-        self.assertEqual(self.calls(), [])
+        self.assertEqual(data['aliases'], {})
 
     def test_named_refresh_and_format_bind_the_domain_flake(self):
         before = self.snapshot()
@@ -112,19 +109,19 @@ class JustEntry(unittest.TestCase):
                 args.append('$(touch ' + str(self.sentinel) + ')')
             result = self.invoke(*args)
             self.assertNotEqual(result.returncode, 0, (name, result.stdout, result.stderr))
-            self.assertIn('synthetic fixtures only', result.stderr, (name, result.stderr))
+            self.assertIn('does not contain', result.stderr, (name, result.stderr))
             self.assertEqual(self.calls(), [], name)
             self.assertFalse(self.sentinel.exists())
             self.assertEqual(self.snapshot(), before)
 
     def test_active_local_routes_still_delegate(self):
-        for args in [('home-generations',), ('darwin-generations',), ('generations',),
+        for args in [('home-generations',), ('darwin-generations',),
                      ('karabiner-check',), ('dev-info',), ('up',), ('gc',)]:
             result = self.invoke(*args)
             self.assertEqual(result.returncode, 0, (args, result.stderr))
         self.assertEqual([Path(call['executable']).name for call in self.calls()],
-                         ['home-manager', 'darwin-rebuild', 'home-manager', 'tool',
-                          'run', 'refresh-inputs', 'nix-collect-garbage'])
+                         ['home-manager', 'darwin-rebuild', 'tool',
+                          'main.py', 'refresh-inputs', 'nix-collect-garbage'])
 
 
 if __name__ == '__main__':

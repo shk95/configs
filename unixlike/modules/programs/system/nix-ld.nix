@@ -1,7 +1,8 @@
 # Run unpatched dynamically linked Linux binaries on NixOS.
-_: {
-  programCatalog.nix-ld = {
-    profiles = ["system-common"];
+import ../../../api/define-program.nix {
+  id = "nix-ld";
+  group = "system";
+  supply = {
     platforms = ["x86_64-linux" "aarch64-linux"];
     requiredClasses = ["nixos"];
     deployment = "system";
@@ -13,6 +14,6 @@ _: {
     lib,
     ...
   }: {
-    programs.nix-ld.enable = lib.mkDefault config.home-manager.users.${config.providerIdentity.user}.providerTools.programs.nix-ld.enable;
+    programs.nix-ld.enable = lib.mkDefault config.home-manager.users.${config.providerIdentity.user}.providerTools.programs.nix-ld.nixSelected;
   };
 }

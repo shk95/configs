@@ -1,6 +1,7 @@
-_: {
-  programCatalog.neovim = {
-    profiles = ["shared"];
+import ../../../api/define-program.nix {
+  id = "neovim";
+  group = "development";
+  supply = {
     nativeEnable = ["programs" "neovim" "enable"];
     providers.nix.identifier = "neovim";
   };
@@ -10,7 +11,7 @@ _: {
     ...
   }: {
     programs.neovim = {
-      enable = lib.mkDefault config.providerTools.programs.neovim.enable;
+      enable = lib.mkDefault config.providerTools.programs.neovim.nixSelected;
       withRuby = lib.mkDefault false;
       withPython3 = lib.mkDefault false;
     };

@@ -1,11 +1,8 @@
 #!/bin/sh
 # Selected standalone prerequisites report satisfied, missing and unknown.
 set -eu
-. "$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)/prerequisite"
-require_command nix
-cd "$(CDPATH= cd -- "$(dirname -- "$0")/../../.." && pwd)"
-python_cmd=$(python_for_test)
-"$python_cmd" - "$PWD/unixlike/tool/standalone-readiness" <<'PY'
+cd "$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+python3 - "$PWD/../standalone-readiness" <<'PY'
 import json
 import runpy
 import subprocess
@@ -48,8 +45,8 @@ with tempfile.TemporaryDirectory() as directory:
     declaration = Path(directory) / "host.json"
     declaration.write_text(json.dumps({
         "constructor": "mkHome",
-        "inputs": {"system": "x86_64-linux", "user": "example",
-                   "homeDirectory": fixture_home, "environment": {"wsl": True, "graphical": True}},
+        "system": "x86_64-linux", "user": "example",
+                   "homeDirectory": fixture_home, "environment": {"wsl": True, "graphical": True, "integrations": {}},
     }))
     invalid = subprocess.run([sys.executable, script, "--declaration", str(declaration)],
                              capture_output=True, text=True)
