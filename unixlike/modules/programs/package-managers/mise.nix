@@ -30,6 +30,7 @@ import ../../../api/define-program.nix {
       config,
       ...
     }: let
+      shims = "${config.xdg.dataHome}/mise/shims";
       tools = lib.mapAttrs (name: entries: let
         versions = lib.unique (map (r: r.version) entries);
       in
@@ -52,9 +53,27 @@ import ../../../api/define-program.nix {
     in {
       xdg.configFile."mise/conf.d/10-provider.toml".source = fragment;
       # Append shims; don't install a prompt hook that prepends mutable tools.
-      programs.zsh.initContent = lib.mkOrder 1100 ''
-        path=("''${(@)path:#${config.xdg.dataHome}/mise/shims}" "${config.xdg.dataHome}/mise/shims")
-      '';
+      programs = {
+        zsh.initContent = lib.mkOrder 1100 ''
+          path=("''${(@)path:#${shims}}" "${shims}")
+        '';
+        fish.shellInit = lib.mkIf config.programs.fish.enable (lib.mkOrder 1100 ''
+          begin
+            set -l mise_shims ${lib.escapeShellArg shims}
+            set -l path_without_shims
+            for entry in $PATH
+              if test "$entry" != "$mise_shims"
+                set -a path_without_shims "$entry"
+              end
+            end
+            set -gx PATH $path_without_shims "$mise_shims"
+          end
+        '');
+        nushell.extraEnv = lib.mkIf config.programs.nushell.enable (lib.mkOrder 1100 ''
+          let mise_shims = ${lib.hm.nushell.toNushell {} shims}
+          $env.PATH = ($env.PATH | where {|entry| $entry != $mise_shims } | append $mise_shims)
+        '');
+      };
     };
     activate = {
       requests,

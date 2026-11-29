@@ -14,6 +14,9 @@ import ../../../api/define-program.nix {
     programs.eza = {
       enable = lib.mkDefault config.providerTools.programs.eza.nixSelected;
       enableZshIntegration = lib.mkDefault true;
+      enableFishIntegration = lib.mkDefault config.programs.fish.enable;
+      # Preserve Nushell's structured ls output.
+      enableNushellIntegration = lib.mkDefault false;
       git = lib.mkDefault true;
     };
   };

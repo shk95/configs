@@ -13,6 +13,8 @@ import ../../../api/define-program.nix {
     programs.nix-index = {
       enable = lib.mkDefault config.providerTools.programs.nix-index.nixSelected;
       enableZshIntegration = true;
+      enableFishIntegration = lib.mkDefault config.programs.fish.enable;
+      enableNushellIntegration = lib.mkDefault config.programs.nushell.enable;
     };
   };
 }

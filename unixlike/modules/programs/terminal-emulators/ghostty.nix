@@ -55,6 +55,7 @@ import ../../../api/define-program.nix {
         # installs terminfo on SSH destinations when possible, and falls back to
         # xterm-256color when the remote host cannot run tic.
         enableZshIntegration = lib.mkDefault true;
+        enableFishIntegration = lib.mkDefault config.programs.fish.enable;
         settings = {
           shell-integration = lib.mkDefault "detect";
           shell-integration-features = lib.mkDefault "sudo,ssh-env,ssh-terminfo,path";

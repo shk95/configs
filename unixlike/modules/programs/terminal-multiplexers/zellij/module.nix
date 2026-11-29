@@ -28,22 +28,42 @@ in
       ...
     }: let
       sessionReader = pkgs.python3.withPackages (packages: [packages.kdl-py]);
+      configFile = "${config.xdg.configHome}/zellij/config.kdl";
+      inherit (config.programs.zellij) enable;
     in {
-      programs.zellij = {
-        enable = lib.mkDefault config.providerTools.programs.zellij.nixSelected;
-        package = pkgs.zellij;
-        extraConfig = lib.mkDefault kdl;
-      };
+      programs = {
+        zellij = {
+          enable = lib.mkDefault config.providerTools.programs.zellij.nixSelected;
+          package = pkgs.zellij;
+          extraConfig = lib.mkDefault kdl;
+        };
 
-      # Install the command wrapper before the shared interactive shell setup.
-      programs.zsh.initContent = lib.mkIf config.programs.zellij.enable (lib.mkOrder 999 ''
-        zellij() {
-          if (( $# == 0 )); then
-            ${sessionReader}/bin/python3 ${./zellij-session} ${lib.escapeShellArg "${config.xdg.configHome}/zellij/config.kdl"}
+        # Install the Zsh wrapper before the shared interactive shell setup.
+        zsh.initContent = lib.mkIf enable (lib.mkOrder 999 ''
+          zellij() {
+            if (( $# == 0 )); then
+              ${sessionReader}/bin/python3 ${./zellij-session} ${lib.escapeShellArg configFile}
+            else
+              command zellij "$@"
+            fi
+          }
+        '');
+        fish.functions.zellij = lib.mkIf (enable && config.programs.fish.enable) ''
+          if set -q argv[1]
+            command zellij $argv
           else
-            command zellij "$@"
-          fi
-        }
-      '');
+            ${sessionReader}/bin/python3 ${./zellij-session} ${lib.escapeShellArg configFile}
+          end
+        '';
+        nushell.extraConfig = lib.mkIf (enable && config.programs.nushell.enable) ''
+          def --wrapped zellij [...args: string] {
+            if ($args | is-empty) {
+              ^${sessionReader}/bin/python3 ${./zellij-session} ${lib.hm.nushell.toNushell {} configFile}
+            } else {
+              ^zellij ...$args
+            }
+          }
+        '';
+      };
     };
   }

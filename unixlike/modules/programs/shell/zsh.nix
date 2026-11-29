@@ -9,6 +9,10 @@
     target.home = ".zshrc.local";
     mode = "editable";
   };
+  preferences = {
+    standardKeybindings.providerShellKeys.zsh.standard = true;
+    projectSearch.providerShellKeys.zsh.projectSearch = true;
+  };
   modules.homeManager.shared = {
     config,
     lib,

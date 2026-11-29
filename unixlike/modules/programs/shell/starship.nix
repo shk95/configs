@@ -13,6 +13,8 @@ import ../../../api/define-program.nix {
     programs.starship = {
       enable = lib.mkDefault config.providerTools.programs.starship.nixSelected;
       enableZshIntegration = lib.mkDefault true;
+      enableFishIntegration = lib.mkDefault config.programs.fish.enable;
+      enableNushellIntegration = lib.mkDefault config.programs.nushell.enable;
 
       settings.nix_shell.heuristic = lib.mkDefault true;
     };

@@ -15,6 +15,8 @@ import ../../../api/define-program.nix {
     programs.yazi = {
       enable = lib.mkDefault config.providerTools.programs.yazi.nixSelected;
       enableZshIntegration = lib.mkDefault true;
+      enableFishIntegration = lib.mkDefault config.programs.fish.enable;
+      enableNushellIntegration = lib.mkDefault config.programs.nushell.enable;
       shellWrapperName = lib.mkDefault "yy";
       settings.mgr.sort_by = lib.mkDefault "natural";
 

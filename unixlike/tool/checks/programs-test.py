@@ -70,6 +70,24 @@ positive = '''let
   noNativeGit = cfg [{programs.git.enable = false;}];
   restoredGit = cfg [gitToolsOff {providerTools.programs.git.enable = true;}];
   lazygitOnly = cfg [gitToolsOff {providerTools.programs.lazygit.enable = true;}];
+  shellKeys = tools: cfg [(p.lib.selectPrograms {
+    programs = lib.genAttrs ["zsh" "fish" "nushell"] (_: {
+      enable = true;
+      preferences = ["standardKeybindings" "projectSearch"];
+    }) // {
+      atuin.enable = tools;
+      ghq.enable = tools;
+      gwq.enable = false;
+      fzf.enable = true;
+    };
+  })];
+  keysWithTools = shellKeys true;
+  keysWithoutTools = shellKeys false;
+  shellsOff = graphical [{providerTools.programs = {fish.enable = false; nushell.enable = false;};}];
+  shellToolsOff = graphical [{providerTools.programs = {
+    lazygit.enable = false; nix-index.enable = false; starship.enable = false;
+    eza.enable = false; zellij.enable = false; ghostty.enable = false;
+  };}];
   deltaOff = cfg [{programs.delta.enable = false;}];
   deltaPackages = c: builtins.filter (pkg: pkg == c.programs.delta.finalPackage) c.home.packages;
   gitConfigured = c: c.xdg.configFile ? "git/config";
@@ -120,6 +138,39 @@ in {
     && restoredGit.programs.delta.enableGitIntegration && !lazygitOnly.programs.delta.enableGitIntegration
     && lazygitOnly.programs.lazygit.settings.git.diffRenderers == [{command = "delta --paging=never";}]
     && deltaPackages deltaOff == [] && !(deltaOff.programs.lazygit.settings.git ? diffRenderers);
+  standardShellKeysFollowTools =
+    keysWithTools.programs.fzf.historyWidget.zsh.command == ""
+    && lib.hasInfix "atuin-search-vicmd" keysWithTools.programs.zsh.initContent
+    && lib.hasInfix "configs_history" keysWithTools.programs.nushell.extraConfig
+    && builtins.hasAttr "insert-ctrl-f" keysWithTools.programs.fish.binds
+    && keysWithoutTools.programs.fzf.historyWidget.zsh.command == null
+    && !(lib.hasInfix "configs_history" keysWithoutTools.programs.nushell.extraConfig)
+    && !(builtins.hasAttr "insert-ctrl-f" keysWithoutTools.programs.fish.binds)
+    && builtins.hasAttr "insert-ctrl-t" keysWithoutTools.programs.fish.binds;
+  shellIntegrationsFollowSelection = let
+    fish = linuxDesktop.programs.fish;
+    nu = linuxDesktop.programs.nushell;
+    toolHooks = programs: [
+      (programs.fish.functions ? lg)
+      (programs.fish.functions ? zellij)
+      (lib.hasInfix "def --env lg" programs.nushell.extraConfig)
+      (lib.hasInfix "def --wrapped zellij" programs.nushell.extraConfig)
+    ];
+  in lib.all (enabled: enabled) (toolHooks linuxDesktop.programs)
+    && lib.all (enabled: !enabled) (toolHooks shellsOff.programs ++ toolHooks shellToolsOff.programs)
+    && lib.hasInfix "fish_command_not_found" fish.interactiveShellInit
+    && nu.settings.hooks ? command_not_found
+    && lib.hasInfix "ghostty-shell-integration.fish" fish.interactiveShellInit
+    && lib.hasInfix "init fish" fish.interactiveShellInit
+    && lib.hasInfix "starship-nushell-config.nu" nu.extraConfig
+    && fish.shellAliases ? ls && !(nu.shellAliases ? ls)
+    && !((shellToolsOff.programs.nushell.settings.hooks or {}) ? command_not_found)
+    && !shellsOff.programs.starship.enableFishIntegration
+    && !shellsOff.programs.starship.enableNushellIntegration
+    && lib.hasInfix "/mise/shims" fish.shellInit
+    && lib.hasInfix "/mise/shims" nu.extraEnv
+    && !(lib.hasInfix "/mise/shims" allOff.programs.fish.shellInit)
+    && !(lib.hasInfix "/mise/shims" allOff.programs.nushell.extraEnv);
   settingsOnlyGhostty = ghosttyConfigOnly.programs.ghostty.enable
     && ghosttyConfigOnly.xdg.configFile."ghostty/config".source != null
     && !(builtins.elem "ghostty" (names ghosttyConfigOnly))
