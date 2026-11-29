@@ -1,37 +1,98 @@
 local map = vim.keymap.set
+local treesitter = require("nvim-treesitter")
+
+local function parsers_managed_by_nix()
+  vim.notify("Treesitter parsers are managed by Nix")
+end
+local installer = require("nvim-treesitter.install")
+for _, operation in ipairs({ "install", "update", "uninstall" }) do
+  treesitter[operation] = parsers_managed_by_nix
+  installer[operation] = parsers_managed_by_nix
+end
+require("treesitter-autoinstall").setup()
+vim.filetype.add({ extension = { mdx = "mdx" } })
+vim.treesitter.language.register("markdown", "mdx")
+vim.api.nvim_create_autocmd("FileType", {
+  group = vim.api.nvim_create_augroup("ConfigsTreesitter", { clear = true }),
+  callback = function(event)
+    local language = vim.treesitter.language.get_lang(event.match)
+    if language and vim.treesitter.language.add(language) then
+      vim.bo[event.buf].indentexpr = "v:lua.require'nvim-treesitter'.indentexpr()"
+    end
+  end,
+})
+
+local kind_icons = {}
+for symbol, kinds in pairs({
+  ["󰊕"] = { "Function", "Method" },
+  [""] = { "Enum", "EnumMember" },
+  [""] = { "Key", "Text", "Value" },
+  [""] = { "Field", "Property" },
+  [""] = { "Array" }, ["󰨙"] = { "Boolean" }, [""] = { "Class" },
+  [""] = { "Color" }, [""] = { "Control" }, [""] = { "Collapsed" },
+  ["󰏿"] = { "Constant" }, [""] = { "Constructor" }, [""] = { "Event" },
+  [""] = { "File" }, [""] = { "Folder" }, [""] = { "Interface" },
+  [""] = { "Keyword" }, [""] = { "Module" }, ["󰦮"] = { "Namespace" },
+  [""] = { "Null" }, ["󰎠"] = { "Number" }, [""] = { "Object" },
+  [""] = { "Operator" }, [""] = { "Reference" }, ["󱄽"] = { "Snippet" },
+  [""] = { "String" }, ["󰆼"] = { "Struct" }, [""] = { "TypeParameter" },
+  [""] = { "Unit" }, ["󰀫"] = { "Variable" },
+  ["󰘦"] = { "Codeium" }, [""] = { "Supermaven" }, ["󰏚"] = { "TabNine" },
+}) do
+  for _, kind in ipairs(kinds) do
+    kind_icons[kind] = symbol .. " "
+  end
+end
+kind_icons.Package = kind_icons.Module
+
 local completion = require("blink.cmp")
 completion.setup({
-  keymap = { preset = "enter" },
+  appearance = { kind_icons = kind_icons },
+  fuzzy = { implementation = "rust", prebuilt_binaries = { download = false } },
+  keymap = { preset = "enter", ["c-y"] = { "select_and_accept" } },
   cmdline = {
     enabled = true,
-    completion = { ghost_text = { enabled = true }, menu = { auto_show = true } },
+    keymap = { preset = "cmdline", ["<Left>"] = false, ["<Right>"] = false },
+    completion = {
+      ghost_text = { enabled = true },
+      list = { selection = { preselect = false } },
+      menu = { auto_show = function() return vim.fn.getcmdtype() == ":" end },
+    },
   },
   completion = {
-    documentation = { auto_show = true },
-    ghost_text = { enabled = true },
-    list = { selection = { preselect = false } },
+    accept = { auto_brackets = { enabled = true } },
+    documentation = { auto_show_delay_ms = 200, auto_show = true },
+    ghost_text = { enabled = vim.g.ai_cmp },
+    menu = { draw = { treesitter = { "lsp" } }, border = "none" },
   },
 })
 require("mini.pairs").setup({ modes = { insert = true, command = true } })
-require("treesitter-autoinstall").setup()
 require("todo-comments").setup()
-require("nvim-highlight-colors").setup({ enable_var_usage = true })
+vim.lsp.document_color.enable(false)
+require("nvim-highlight-colors").setup({
+  render = "background",
+  enable_ansi = true,
+  enable_hex = true,
+  enable_hsl = true,
+  enable_hsl_without_function = true,
+  enable_rgb = true,
+  enable_short_hex = true,
+  enable_tailwind = false,
+  enable_var_usage = true,
+})
 require("mason").setup({ PATH = "skip" })
-require("mason-tool-installer").setup({ run_on_start = false, auto_update = false })
+require("mason-tool-installer").setup({ ensure_installed = {}, run_on_start = false, auto_update = false })
 
 local formatter = require("conform")
 local by_filetype = { lua = { "stylua" }, sh = { "shfmt" } }
 for _, filetype in ipairs({
-  "css", "html", "javascript", "javascriptreact", "json", "jsonc", "less",
-  "markdown", "scss", "typescript", "typescriptreact", "yaml",
+  "css", "html", "javascript", "javascriptreact", "json", "less",
+  "markdown", "markdown.mdx", "scss", "typescript", "typescriptreact", "yaml",
 }) do
   by_filetype[filetype] = { "oxfmt", "prettierd", "prettier", stop_after_first = true }
 end
 local formatter_options = {
-  oxfmt = {
-    require_cwd = true,
-    cwd = require("conform.util").root_file({ ".oxfmtrc.json", ".oxfmtrc.jsonc" }),
-  },
+  oxfmt = { require_cwd = true },
 }
 if vim.g.configs_fish_indent then
   by_filetype.fish = { "fish_indent" }
@@ -40,7 +101,7 @@ end
 formatter.setup({
   formatters_by_ft = by_filetype,
   formatters = formatter_options,
-  default_format_opts = { timeout_ms = 3000, lsp_format = "fallback" },
+  default_format_opts = { timeout_ms = 3000, lsp_format = "fallback", async = false, quiet = false },
   format_on_save = function(buffer)
     if not vim.b[buffer].disable_autoformat then
       return { timeout_ms = 500, lsp_format = "fallback" }
@@ -49,15 +110,19 @@ formatter.setup({
 })
 vim.api.nvim_create_user_command("ToggleFormatter", function()
   vim.b.disable_autoformat = not vim.b.disable_autoformat
-  vim.notify(vim.b.disable_autoformat and "Format on save disabled" or "Format on save enabled")
+  local disabled = vim.b.disable_autoformat
+  vim.notify(
+    disabled and "Formatter disabled for this buffer" or "Formatter enabled for this buffer",
+    disabled and vim.log.levels.WARN or vim.log.levels.INFO
+  )
 end, { desc = "Toggle format on save for this buffer" })
 map({ "n", "x" }, "<leader>f", function()
   formatter.format()
 end, { desc = "Format code" })
 
-local capabilities = vim.lsp.protocol.make_client_capabilities()
-capabilities.workspace.fileOperations = { didRename = true, willRename = true }
-vim.lsp.config("*", { capabilities = completion.get_lsp_capabilities(capabilities) })
+local file_operations = { didRename = true, willRename = true }
+local capabilities = completion.get_lsp_capabilities({ workspace = { fileOperations = file_operations } })
+vim.lsp.config("*", { capabilities = capabilities })
 vim.lsp.config("cssls", {
   settings = {
     css = { lint = { emptyRules = "ignore" } },
@@ -65,33 +130,61 @@ vim.lsp.config("cssls", {
     scss = { lint = { emptyRules = "ignore" } },
   },
 })
+local lua_diagnostics = { codestyle = "None" }
+for _, group in ipairs({
+  "ambiguity", "await", "duplicate", "global", "luadoc", "redefined",
+  "strict", "strong", "type-check", "unbalanced", "unused",
+}) do
+  lua_diagnostics[group] = "Opened"
+end
 vim.lsp.config("lua_ls", {
+  single_file_support = true,
   settings = {
     Lua = {
-      hint = { enable = true, paramName = "Disable" },
-      runtime = { version = "LuaJIT" },
+      diagnostics = {
+        disable = { "incomplete-signature-doc", "trailing-space" },
+        groupFileStatus = lua_diagnostics,
+        groupSeverity = { strong = "Warning", strict = "Warning" },
+        unusedLocalExclude = { "_*" },
+      },
+      doc = { privateName = { "^_" } },
+      hint = {
+        arrayIndex = "Disable", enable = true, paramName = "Disable", paramType = true,
+        semicolon = "Disable", setType = false,
+      },
+      misc = { parameters = {} },
+      type = { castNumberToInteger = true },
       workspace = { checkThirdParty = false, library = { vim.env.VIMRUNTIME } },
     },
   },
 })
 vim.lsp.config("oxlint", { cmd = { "oxlint", "--lsp" } })
-local script_settings = {
-  updateImportsOnFileMove = { enabled = "always" },
-  suggest = { completeFunctionCalls = true },
-  inlayHints = {
-    parameterNames = { enabled = "literals" },
-    parameterTypes = { enabled = true },
-    functionLikeReturnTypes = { enabled = true },
-  },
-}
+local hints = { parameterNames = { enabled = "literals" }, variableTypes = { enabled = false } }
+for _, hint in ipairs({ "parameterTypes", "functionLikeReturnTypes", "enumMemberValues", "propertyDeclarationTypes" }) do
+  hints[hint] = { enabled = true }
+end
 vim.lsp.config("vtsls", {
+  on_attach = function(client)
+    local tokens = client.server_capabilities.semanticTokensProvider
+    if type(tokens) == "table" then
+      tokens.range = false
+    end
+  end,
   settings = {
-    javascript = script_settings,
-    typescript = script_settings,
+    complete_function_calls = true,
+    typescript = {
+      inlayHints = hints,
+      preferences = { useAliasesForRenames = false },
+      suggest = { completeFunctionCalls = true },
+      updateImportsOnFileMove = { enabled = "always" },
+    },
     vtsls = {
       autoUseWorkspaceTsdk = true,
       enableMoveToFileCodeAction = true,
-      experimental = { completion = { enableServerSideFuzzyMatch = true } },
+      experimental = {
+        maxInlayHintLength = 30,
+        completion = { enableServerSideFuzzyMatch = true },
+      },
     },
   },
 })
@@ -109,10 +202,12 @@ map("n", "gI", function()
     command = "typescript.goToSourceDefinition",
     arguments = { position.textDocument.uri, position.position },
   }, function(err, locations)
-    if not err and locations and locations[1] then
+    if err then
+      vim.notify("goToSourceDefinition: " .. err.message, vim.log.levels.ERROR)
+    elseif locations and locations[1] then
       vim.lsp.util.show_document(locations[1], client.offset_encoding, { focus = true })
     else
-      vim.lsp.buf.implementation()
+      vim.notify("No source definition found")
     end
   end, buffer)
 end, { desc = "Go to source definition or implementation" })

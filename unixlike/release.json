@@ -1,7 +1,7 @@
 {
-  "previous": "unixlike-v4.0.0",
-  "version": "4.1.0",
-  "summary": "Add Fish and Nushell, extend shared shell and Git integrations, and offer an optional Neovim development configuration.",
-  "compatibility": "minor",
-  "migration": "Review the new members of the shell, git-tools, and terminal-multiplexers groups when adopting this release. Disable individual programs in host profiles as needed. Select standardKeybindings and projectSearch on the shells where they are wanted, and developmentConfig on Neovim to adopt the editor setup. Login shell selection remains at the host account."
+  "previous": "unixlike-v4.1.0",
+  "version": "4.1.1",
+  "summary": "Restore the planned Neovim development preset, including completion, language tools, the editor UI, and file and diff workflows.",
+  "compatibility": "patch",
+  "migration": "Keep selecting developmentConfig to use the preset. MiniDiff navigation uses [c and ]c. The preset loads an existing lua/craftzdog/plugins/local.lua on the Neovim runtime path before configuring plugins."
 }
