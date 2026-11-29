@@ -1,53 +1,27 @@
 #!/bin/sh
-# Synthetic public-constructor coverage for provider-owned environment rules.
-# INV unixlike/composition-in-one-place: the public selector reaches expected
-# classes, and provider-api-test checks its rejected combinations.
+# INV unixlike/composition-in-one-place: platform selection supplies the expected modules.
+# INV unixlike/typed-identity
+# INV unixlike/eval-covers-every-host
+# INV unixlike/desktop-not-wsl
 set -eu
 . "$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)/prerequisite"
-require_command nix
-
-checks=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-repo=$(CDPATH= cd -- "$checks/../.." && pwd)
-"$checks/provider-api-test"
-"$checks/external-consumer-test"
-"$checks/contract-inspect-test"
-"$checks/standalone-readiness-test"
-
-fail() { printf 'flake fixture: %s\n' "$1" >&2; exit 1; }
-packages() {
-  nix eval --raw "path:$repo#$1" --apply 'xs: builtins.concatStringsSep " " (map (p: p.pname or p.name) xs)'
-}
-contains() { case " $1 " in *" $2 "*) return 0;; *) return 1;; esac; }
-
-# Toplevel evaluation and output-family coverage belong to evaluate. These
-# assertions check the provider's composition semantics without duplicating
-# the complete derivation walk or freezing the example output inventory.
-
-# INV unixlike/desktop-not-wsl: only graphical selections receive programs.
-for selector in \
-  homeConfigurations.example-wsl.config.home.packages \
-  nixosConfigurations.fixture-wsl.config.home-manager.users.example.home.packages \
-  nixosConfigurations.fixture-cli.config.home-manager.users.example.home.packages; do
-  list=$(packages "$selector")
-  for marker in wezterm noctalia xwayland-satellite; do
-    if contains "$list" "$marker"; then fail "$selector contains $marker"; fi
-  done
-done
-for selector in \
-  nixosConfigurations.fixture-graphical.config.home-manager.users.example.home.packages \
-  darwinConfigurations.fixture-mac.config.home-manager.users.example.home.packages; do
-  list=$(packages "$selector")
-  contains "$list" wezterm || fail "$selector lacks graphical marker wezterm"
-done
-for option in useWindowsDriver startMenuLaunchers; do
-  [ "$(nix eval --json "path:$repo#nixosConfigurations.fixture-wsl.config.wsl.$option")" = false ] ||
-    fail "WSL $option is enabled"
-done
-
-# The provider may supply a package once, with host opt-outs through typed
-# options. The positive and negative constructor probes live in provider-api-test.
-list=$(packages homeConfigurations.example.config.home.packages)
-contains "$list" ripgrep || fail 'common package list did not reach standalone home'
-[ "$(nix eval --json "path:$repo#homeConfigurations.example.config.providerTools.programs.codex.provider")" = '"mise"' ] || fail 'coding-agent supplier did not reach standalone home'
-
-printf '✓ synthetic public-constructor fixtures and graphical boundary\n'
+require_command nix jq
+cd "$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)"
+nix eval --json --impure --expr '
+  let p = builtins.getFlake ("path:" + toString ./.);
+      fixture = import ./tool/checks/fixtures/environments.nix {provider=p;};
+      cli = (fixture.home {environment.graphical = false;}).config;
+      gui = (fixture.home {environment.graphical = true;}).config;
+  in {
+    identity = cli.providerIdentity;
+    constructors = builtins.attrNames p.lib.hosts;
+    exports = builtins.attrNames p.outputs;
+    lib = builtins.attrNames p.lib;
+    program = cli.providerTools.programs.ripgrep.enable;
+    desktop = gui.programs.wezterm.enable && !cli.programs.wezterm.enable;
+    contract = p.lib.contract.programSelection.programs.ripgrep.group;
+  }' | jq -e '.identity == {user:"example",gitName:"Example",gitEmail:"example@example.invalid"} and .program and .desktop and .contract == "text"
+    and .constructors == ["mkDarwin", "mkHome", "mkNixos"]
+    and (.exports | all(. != "homeConfigurations" and . != "darwinConfigurations" and . != "nixosConfigurations"))
+    and (.lib | all(. != "mkNixos" and . != "mkHome" and . != "mkDarwin"))' >/dev/null
+printf '✓ program supply and platform module boundaries\n'

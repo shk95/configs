@@ -9,14 +9,13 @@ import copy
 import importlib.util
 import io
 import json
-import os
+import sys
 from pathlib import Path
 import subprocess
 import tempfile
-from unittest.mock import patch
 
 DOMAIN = Path(__file__).resolve().parents[2]
-SPEC = importlib.util.spec_from_file_location("capture", DOMAIN / "tool/darwin-capture/engine.py")
+SPEC = importlib.util.spec_from_file_location("capture", DOMAIN / "modules/programs/desktop-tools/karabiner/engine.py")
 c = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(c)
 
@@ -63,35 +62,19 @@ def test(work):
     first = work / "karabiner-document.json"
     second = work / "hotkey-document.json"
 
-    def preview(targets=None, units=None, name="proposal"):
-        output = work / (name + ".json")
-        args = argparse.Namespace(unit=units or ["karabiner", "symbolic-hotkeys"],
-                                  document=list(map(str, targets or [first, second])),
-                                  output=str(output), host=str(host), hotkeys_host=str(hotkeys))
-        quiet(lambda: c.preview(args))
-        assert output.stat().st_mode & 0o777 == 0o600
-        return output
+    def projection(unit, command, source):
+        args = [sys.executable, "-B", c.CONCERN / "adapter.py", "--projection", unit,
+                "--host", host, "--hotkeys-host", hotkeys, command]
+        return subprocess.run(args, input=source, capture_output=True, check=True).stdout
 
-    def save(proposal):
-        return quiet(lambda: c.save(argparse.Namespace(preview=str(proposal))))
-
-    # Finite scope/whole parents, first explicit destination, atomic document
-    # replacement, and regeneration from saved data rather than hardcoded defaults.
-    proposal = preview()
-    assert save(proposal)[0] == 0
+    def observed(unit):
+        baseline = c.encoded({"formatVersion": 1, "source": "configs", "settings": {}})
+        return projection(unit, "encode", projection(unit, "observe", baseline))
+    first.write_bytes(observed("karabiner"))
+    second.write_bytes(observed("symbolic-hotkeys"))
     assert c.document("karabiner", first.read_bytes())["settings"] == desired
     assert c.document("symbolic-hotkeys", second.read_bytes())["settings"] == wanted_hotkeys
-    assert "unmanaged" not in json.loads(first.read_bytes())["settings"]
-    assert "7" not in json.loads(second.read_bytes())["settings"]["AppleSymbolicHotKeys"]
-    assert first.stat().st_mode & 0o777 == second.stat().st_mode & 0o777 == 0o600
-    assert save(preview(name="unchanged"))[0] == 0
-    modified = copy.deepcopy(desired)
-    modified["profiles"].append({"name": "Second", "selected": True})
-    modified["profiles"][0].pop("virtual_hid_keyboard")
-    host.write_bytes(c.encoded({**modified, "unmanaged": "survives outside capture"}))
-    assert save(preview(name="whole-array"))[0] == 0
-    assert json.loads(first.read_bytes())["settings"] == modified
-    assert len(json.loads(first.read_bytes())["settings"]["profiles"]) == 2
+    assert projection("karabiner", "encode", projection("karabiner", "decode", first.read_bytes())) == first.read_bytes()
 
     # Host/configs ownership and dormant recovery data, false disable, required
     # parents/entries, app-normalized empties and valid native-tested nested empties.
@@ -156,7 +139,7 @@ def test(work):
 
     # Every Nix document consumer validates the same shape and raw bytes as
     # the runtime tool, including dormant data and valid/refused empties.
-    validation = DOMAIN / "tool/darwin-capture/validation.nix"
+    validation = DOMAIN / "modules/programs/desktop-tools/karabiner/_validation.nix"
     contract = c.CONCERN / "units.json"
 
     def nix(unit, raw):
@@ -197,31 +180,6 @@ def test(work):
         assert nix("karabiner", raw).returncode != 0
         if doc["source"] == "host":
             refuses(lambda value=doc["settings"]: c.validate_settings("karabiner", value))
-    host_before = host.read_bytes()
-    targets_before = [p.read_bytes() for p in [first, second]]
-    for index, doc in enumerate(d for d in representation_bad if d["source"] == "host"):
-        host.write_bytes(c.encoded({**doc["settings"], "unmanaged": "excluded"}))
-        name = f"representation-refused-{index}"
-        refuses(lambda n=name: preview(name=n))
-        assert not (work / (name + ".json")).exists()
-        assert [p.read_bytes() for p in [first, second]] == targets_before
-    host.write_bytes(host_before)
-    first_before = first.read_bytes()
-    for index, doc in enumerate(d for d in representation_bad if d["source"] == "configs"):
-        first.write_bytes(c.encoded(doc))
-        refused_target = first.read_bytes()
-        name = f"dormant-representation-refused-{index}"
-        refuses(lambda n=name: preview(name=n))
-        assert not (work / (name + ".json")).exists()
-        assert first.read_bytes() == refused_target and second.read_bytes() == targets_before[1]
-    first.write_bytes(first_before)
-    proposal = preview(name="representation-tamper")
-    tampered = json.loads(proposal.read_bytes())
-    tampered["entries"][0]["document"]["settings"]["profiles"][0]["name"] = "Main\x00"
-    proposal.write_bytes(c.encoded(tampered))
-    refuses(lambda: save(proposal))
-    assert [p.read_bytes() for p in [first, second]] == targets_before
-
     for unit, settings in [("karabiner", desired), ("karabiner", valid_empty), ("symbolic-hotkeys", valid_disable)]:
         doc = {"formatVersion": 1, "source": "host", "settings": settings}
         r = nix(unit, c.encoded(doc))
@@ -238,98 +196,6 @@ def test(work):
     # Duplicate key scopes are independent and strings cannot spoof structural tokens.
     assert nix("karabiner", c.encoded({"formatVersion": 1, "source": "configs", "settings": {"a": {"x": 1}, "b": {"x": 2}, "s": "x\"y,{}[]"}})).returncode == 0
 
-    # Prospective path guards and aliases refuse before preparing any writes.
-    # Packaging may copy a concern to a store leaf; its ancestors must not
-    # become arbitrary protected roots such as / while the store stays guarded.
-    with patch.object(c, "CONCERN", Path("/nix/store/synthetic-karabiner")):
-        assert c.guard_path(work / "packaged-destination.json", []) == work / "packaged-destination.json"
-        refuses(lambda: c.guard_path(Path("/nix/store/refused.json"), []))
-    symlink = work / "symlink.json"
-    symlink.symlink_to(first)
-    hardlink = work / "hardlink.json"
-    os.link(first, hardlink)
-    for destination in [symlink, hardlink, host, DOMAIN / "should-not-write.json", Path("/nix/store/should-not-write.json"), work / "missing-parent/file.json"]:
-        refuses(lambda d=destination: preview([d], ["karabiner"], "refused-path"))
-    app = work / "Synthetic.APP/Contents"
-    app.mkdir(parents=True)
-    refuses(lambda: preview([app / "settings.json"], ["karabiner"], "bundle-refusal"))
-    refuses(lambda: preview([Path("/Applications/settings.json")], ["karabiner"], "applications-refusal"))
-    synthetic_home = work / "synthetic-home"
-    (synthetic_home / "Applications").mkdir(parents=True)
-    with patch.object(c.Path, "home", return_value=synthetic_home):
-        refuses(lambda: preview([synthetic_home / "Applications/settings.json"], ["karabiner"], "home-applications-refusal"))
-    refuses(lambda: preview([second, second], name="alias"))
-    hardlink.unlink()
-    refuses(lambda: c.prepare(["karabiner", "karabiner"], [str(first), str(second)], [c.reader_for("karabiner", argparse.Namespace(host=str(host))), c.reader_for("karabiner", argparse.Namespace(host=str(host)))]))
-    refuses(lambda: c.read_reader({"kind": "file", "path": str(work / "absent-reader")}), c.Unavailable)
-
-    # Any input byte/sibling, target identity/content/mode or tool binding change
-    # invalidates the reviewed proposal; tampering never silently recaptures.
-    stale = preview(name="stale-input")
-    host.write_bytes(c.encoded({**modified, "unmanaged": "changed sibling"}))
-    refuses(lambda: save(stale))
-    stale = preview(name="stale-target")
-    first.write_bytes(c.encoded({"formatVersion": 1, "source": "configs", "settings": {}}))
-    refuses(lambda: save(stale))
-    stale = preview(name="tampered")
-    v = json.loads(stale.read_bytes())
-    v["entries"][0]["document"]["settings"]["global"]["check_for_updates"] = True
-    stale.write_bytes(c.encoded(v))
-    refuses(lambda: save(stale))
-    stale = preview(name="stale-tool")
-    v = json.loads(stale.read_bytes())
-    v["tool"]["engine"] = "0" * 64
-    stale.write_bytes(c.encoded(v))
-    refuses(lambda: save(stale))
-    stale = preview(name="stale-mode")
-    first.chmod(0o644)
-    refuses(lambda: save(stale))
-    first.chmod(0o600)
-
-    # Prepare-all rejects a malformed second reader before first writes. A later
-    # write failure preserves completed documents, reports all outcomes, requires
-    # a fresh preview, and leaves no partly written JSON or leftover private temp.
-    before = first.read_bytes()
-    good_hotkeys = hotkeys.read_bytes()
-    hotkeys.write_bytes(b'{broken')
-    refuses(lambda: preview(name="prepare-all"))
-    assert first.read_bytes() == before and not (work / "prepare-all.json").exists()
-    hotkeys.write_bytes(good_hotkeys)
-    partial = preview(name="partial")
-    real_replace = c.atomic_replace
-    calls = []
-
-    def fail_second(path, *args):
-        calls.append(path)
-        if len(calls) == 2:
-            raise OSError("synthetic second replacement failure")
-        return real_replace(path, *args)
-
-    # Both destinations must actually need writes for the second failure case.
-    second.write_bytes(c.encoded({"formatVersion": 1, "source": "configs", "settings": {}}))
-    partial.unlink()
-    partial = preview(name="partial")
-    before_second = second.read_bytes()
-    with patch.object(c, "atomic_replace", side_effect=fail_second):
-        status, output = save(partial)
-    result = json.loads(output)
-    assert status == 1 and [r["state"] for r in result["results"]] == ["completed", "incomplete"]
-    assert second.read_bytes() == before_second
-    refuses(lambda: save(partial))
-    assert save(preview(name="retry"))[0] == 0
-    assert not list(work.glob(".darwin-capture-*"))
-    prior = first.read_bytes()
-    failure = preview(name="atomic-failure")
-    # Change observed state to demand a new write, then create a fresh proposal.
-    v = json.loads(host.read_bytes())
-    v["global"]["show_in_menu_bar"] = False
-    host.write_bytes(c.encoded(v))
-    failure.unlink()
-    failure = preview(name="atomic-failure")
-    with patch.object(c.os, "replace", side_effect=OSError("synthetic atomic rename failure")):
-        assert save(failure)[0] == 1
-    assert first.read_bytes() == prior and not list(work.glob(".darwin-capture-*"))
-
     # A permanent apply adapter consumes the same contract/projection and keeps
     # runtime siblings. Disabled/unselected units perform no reads or writes.
     settings_path = work / "adapter-settings.json"
@@ -340,10 +206,22 @@ def test(work):
                               settings=[str(settings_path), str(hotkeys_settings)], host=str(host), hotkeys_host=str(hotkeys),
                               target=str(host), hotkeys_target=str(hotkeys))
     assert quiet(lambda: c.adapt(args))[0] == 0
-    assert json.loads(host.read_bytes())["unmanaged"] == "changed sibling"
+    assert json.loads(host.read_bytes())["unmanaged"] == { "runtime": True, "nul": "x\x00", "integer": 1 << 63 }
     assert json.loads(hotkeys.read_bytes())["AppleSymbolicHotKeys"]["7"] == observed_hotkeys["AppleSymbolicHotKeys"]["7"]
     args.command = "check"
     assert quiet(lambda: c.adapt(args))[0] == 0
+    # Arbitrary extension members can hold JSON booleans or numbers.
+    # Python considers True and 1 equal, but these are distinct settings.
+    example = json.loads(settings_path.read_bytes())
+    example["profiles"][0]["extension_value"] = True
+    settings_path.write_bytes(c.encoded(example))
+    observed = json.loads(host.read_bytes())
+    observed["profiles"][0]["extension_value"] = 1
+    host.write_bytes(c.encoded(observed))
+    assert quiet(lambda: c.adapt(args))[0] == 1
+    args.command = "apply"
+    assert quiet(lambda: c.adapt(args))[0] == 0
+    assert json.loads(host.read_bytes())["profiles"][0]["extension_value"] is True
     args.unit = []
     args.settings = []
     args.host = str(work / "must-not-read")
@@ -354,4 +232,4 @@ def test(work):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="configs-darwin-capture-fixture-") as temporary:
         test(Path(temporary).resolve())
-    print("✓ finite capture/default/shape/strict-JSON/path/stale/atomic/partial/apply fixtures")
+    print("✓ Karabiner observation, validation and apply fixtures")

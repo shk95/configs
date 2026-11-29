@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# INV unixlike/tool-supply-ownership
+set -euo pipefail
+script=$(cd "$(dirname "$0")/../../modules/programs/package-managers/homebrew" && pwd)/bootstrap.sh
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' EXIT
+
+# Run the production bootstrap and health checks, replacing only the OS installation
+# and account switch. Each attempt has its own process and cleanup traps.
+attempt() {
+  bash -eu -o pipefail -c '
+    source "$1"
+    platform=$2
+    prefix="$3/prefix"
+    TMPDIR=$3
+    as_owner() { "$@"; }
+    record_install() {
+      echo "$platform" >> "$TMPDIR/installs"
+      [[ $status != fail ]] || return 9
+      mkdir -p "$prefix/bin"
+      cp "$TMPDIR/test-brew" "$prefix/bin/brew"
+      chmod +x "$prefix/bin/brew"
+    }
+    status=$4
+    install_mac() { record_install; }
+    install_linux() { record_install; }
+    bootstrap
+  ' -- "$script" "$1" "$2" "$3"
+}
+for platform in Linux Darwin; do
+  if [[ $platform == Darwin && $(uname -s) != Darwin ]]; then continue; fi
+  work="$scratch/$platform"
+  mkdir "$work"
+  cat > "$work/test-brew" <<'BREW'
+#!/bin/sh
+case "$1" in
+  --prefix|--repository) dirname "$(dirname "$0")" ;;
+  --version) echo 'Homebrew fixture' ;;
+  *) exit 1 ;;
+esac
+BREW
+  if attempt "$platform" "$work" fail; then exit 1; fi
+  attempt "$platform" "$work" ok
+  attempt "$platform" "$work" fail
+  test "$(wc -l < "$work/installs")" -eq 2
+  printf '#!/bin/sh\nexit 1\n' > "$work/prefix/bin/brew"
+  attempt "$platform" "$work" ok
+  test "$(wc -l < "$work/installs")" -eq 3
+done
+# Verify the production checksum gate without contacting upstream.
+if bash -ec 'source "$1"; platform=$(uname -s); curl() { while [[ $1 != --output ]]; do shift; done; echo damaged > "$2"; }
+  download "$2" https://example.invalid/install 0000' -- "$script" "$scratch/download" 2>"$scratch/error"; then
+  exit 1
+fi
+grep -q 'checksum mismatch' "$scratch/error"
+echo '✓ official bootstrap dispatch, healthy reuse, failure propagation and repair'

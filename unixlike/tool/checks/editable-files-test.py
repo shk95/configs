@@ -12,7 +12,7 @@ import unittest
 from unittest.mock import patch
 
 sys.dont_write_bytecode = True
-tool = Path(__file__).resolve().parents[1] / "editable-files"
+tool = Path(__file__).resolve().parents[2] / "api" / "files" / "editable-files"
 loader = importlib.machinery.SourceFileLoader("editable_files", str(tool))
 spec = importlib.util.spec_from_loader(loader.name, loader)
 engine = importlib.util.module_from_spec(spec)

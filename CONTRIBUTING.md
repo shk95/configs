@@ -75,71 +75,32 @@ See [Observe before adding or removing](docs/development/governance.md#observe-b
 
 ## Unix-like changes
 
-1. Put feature declarations under their owning `unixlike/modules/` concern.
+1. Put individual program definitions in `unixlike/modules/programs/` and shared environment settings in `unixlike/modules/environments/`.
    For structure/composition, read [module layout](docs/policy/architecture.md#unix-like-module-layout).
 2. Put Unix-like source payloads in their owning Unix-like asset location.
-3. Keep host composition in `unixlike/modules/flake/configurations.nix`.
-4. Run narrow formatting, lint, evaluation, and native build checks.
-5. Treat this flake's exported `fixture-*` and `example` outputs as synthetic
-   test coverage. A Unix-like provider release certifies these checks and the
-   constructor API, not any private host's final output.
-6. Build and activate a real host only from its reviewed flake under the
-   private `configs-hosts/hosts/<host>/` repository and only on explicit
-   request. That consumer owns its independent evaluation, build and runtime
-   evidence.
-
-Do not add Windows desired state to a Nix module merely because the same tool
-also runs on Windows.
-
-Earlier in-repository host procedures remain in Git history. Provider-checkout
-Justfile entry points now refuse real host selection; use the private
-consumer's current procedure and reviewed host facts.
+3. Register each program through the program API. Keep platform module selection
+   in `unixlike/modules/environments/default.nix`. Add common settings under
+   `shared/`, output-specific settings under `targets/`, and WSL or graphical settings
+   under `contexts/`. Register environment integrations in `integrations/`. Keep named program preferences with the program.
+4. Run narrow formatting, lint, program selection and native module checks.
+   An independent consumer fixture verifies that a catalog can run with only
+   the API and its own program file.
+5. Extend the host composition interface in `unixlike/host-api/`. Keep real
+   accounts, machine modules and host outputs in `configs-hosts`. Set provider state versions in `unixlike/modules/environments/state-versions.nix`.
 
 ### Validate a private Unix-like host
 
-Use the reviewed flake under `configs-hosts/hosts/<host>/` for a real host.
-That repository owns the final output, identity, pinned provider revision,
-installation procedure and deployment target. Run its `tool/check-hosts`
-for final evaluation, then build on the target architecture and record native
-runtime separately. Review the selected source, disk and host before any
-installation, test activation, switch, reboot or rollback; those actions need
-an explicit request. A `configs` provider check, synthetic install plan or
-release tag does not supply private host evidence.
+From the consumer checkout, evaluate or build the named [host output](unixlike/host-api/README.md#building-a-host). Its lock selects the provider. The consumer owns installation planning and disk-layout tests. Record host builds and native runtime checks separately.
+Installation, activation, switch, reboot and rollback require an explicit
+request for the selected host.
 
-For reusable storage-class development, `unixlike/tool/install-plan` and
-`install-vm-test` use synthetic provider fixtures. Their disposable VM proof
-validates the provider layout and installer wiring, not a private disk.
+### Capture editable host settings
 
-### Capture Darwin host documents
-
-Pin one reviewed full provider commit for preview and Save. On the target Mac,
-use the delivered app with explicit host-owned documents and existing destination
-parents. Paths must be absolute and canonical, outside provider source/store,
-application directories and observed originals; the proposal must be a new file.
-
-```sh
-nix run 'github:shk95/configs/<full-commit>?dir=unixlike#darwin-capture' -- \
-  preview --unit karabiner --document /host-repository/settings/karabiner.json \
-  --unit symbolic-hotkeys --document /host-repository/settings/hotkeys.json \
-  --output /private-preview-directory/proposal.json
-nix run 'github:shk95/configs/<same-full-commit>?dir=unixlike#darwin-capture' -- \
-  save --preview /private-preview-directory/proposal.json
-```
-
-Review the mode-600 private proposal's readers, destinations, complete settings
-and source transitions before explicitly requesting Save. Save validates the
-bound tool/schema, rereads inputs and targets, and recomputes the proposal; stale
-or inconsistent state refuses. Each replacement is atomic, but multiple documents
-are not one transaction. After refusal or partial Save, preserve completed
-results and preview the actual current state again before another review/Save.
-See `unixlike/tool/darwin-capture/README.md` for the delivered document contract.
-
-Saving documents does not connect them to a consumer, publish provider changes,
-apply application settings or activate a host. Consumer connection is separately
-reviewed, and activation requires an explicit request. The retired repository
-`capture karabiner` publication invocation refuses without observing the host or
-changing Git; it never redirects to Save. The historical domain projection tool,
-`just karabiner-check` and `just karabiner-test` remain independently available.
+Select `programs.<id>.capture = true` and editable host-owned file sources in
+the host manifest. From the active generation, run `configs-capture preview`
+in the host checkout. Review its diff and pass the printed review ID to
+`configs-capture save REVIEW_ID`. See the [editable settings API](unixlike/api/README.md#capture-editable-settings).
+Use `just karabiner-check` to compare the public Karabiner examples.
 
 ## Windows changes
 

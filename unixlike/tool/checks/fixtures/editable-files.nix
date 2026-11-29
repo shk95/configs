@@ -1,5 +1,6 @@
 # INV unixlike/editable-file-generation-backup
 {provider}: let
+  fixture = import ./environments.nix {inherit provider;};
   lib = provider.inputs.nixpkgs.lib;
   git = {
     name = "Example";
@@ -26,9 +27,9 @@
       }
     ];
   };
-  linux = (provider.lib.mkHome homeArgs).config;
-  mac = (provider.lib.mkDarwin macArgs).config.home-manager.users.example;
-  unmanagedNix = provider.lib.mkDarwin (macArgs
+  linux = (fixture.home homeArgs).config;
+  mac = (fixture.mac macArgs).config.home-manager.users.example;
+  unmanagedNix = fixture.mac (macArgs
     // {
       homeModules = [
         {
@@ -37,23 +38,23 @@
         }
       ];
     });
-  xdgMac = (provider.lib.mkDarwin (macArgs // {homeModules = [{xdg.enable = true;}];})).config.home-manager.users.example;
-  future = (provider.lib.mkHome (homeArgs // {homeModules = [{xdg.configFile."wezterm/future.lua".text = "return {}";}];})).config;
+  xdgMac = (fixture.mac (macArgs // {homeModules = [{xdg.enable = true;}];})).config.home-manager.users.example;
+  future = (fixture.home (homeArgs // {homeModules = [{xdg.configFile."wezterm/future.lua".text = "return {}";}];})).config;
   restored =
-    (provider.lib.mkHome (homeArgs
+    (fixture.home (homeArgs
       // {
         homeModules = [
           {
-            configs.editableFiles = {
-              "${homePath}/.config/zellij/config.kdl" = false;
-              ".zshrc.local" = false;
+            providerTools.programs = {
+              zellij.files.config.mode = "symlink";
+              zsh.files.local.mode = "symlink";
             };
             home.file.".zshrc.local".text = "alias local-example=example";
           }
         ];
       })).config;
-  zshDisabled = (provider.lib.mkHome (homeArgs // {homeModules = [{programs.zsh.enable = false;}];})).config;
-  selected = home: lib.attrNames (lib.filterAttrs (_: enabled: enabled) home.configs.editableFiles);
+  zshDisabled = (fixture.home (homeArgs // {homeModules = [{programs.zsh.enable = false;}];})).config;
+  selected = home: home.providerTools.editableTargets;
   # Only provider-owned compositions are inspected here. Consumer extensions
   # are not restricted by an assertion in the reusable Home Manager module.
   ownershipConflicts = home:
@@ -62,39 +63,26 @@
       overlaps = other: target == other || lib.hasPrefix "${target}/" other || lib.hasPrefix "${other}/" target;
     in
       map (other: "${name} <-> ${other}") (lib.attrNames (lib.filterAttrs
-        (other: file: (file.enable || (other != name && (home.configs.editableFiles.${other} or false))) && overlaps file.target)
+        (other: file: (file.enable || (other != name && (builtins.elem other home.providerTools.editableTargets))) && overlaps file.target)
         home.home.file))) (selected home);
-  providerHomes =
-    lib.mapAttrsToList (name: home: {
-      name = "homeConfigurations.${name}";
-      inherit (home) config;
-    })
-    provider.homeConfigurations
-    ++ lib.concatMap (family:
-      lib.concatLists (lib.mapAttrsToList (name: system:
-        lib.mapAttrsToList (account: home: {
-          name = "${family}.${name}.${account}";
-          config = home;
-        }) (system.config.home-manager.users or {}))
-      provider.${family})) ["nixosConfigurations" "darwinConfigurations"]
-    ++ [
-      {
-        name = "Linux desktop";
-        config = linux;
-      }
-      {
-        name = "Darwin desktop";
-        config = mac;
-      }
-      {
-        name = "Darwin XDG";
-        config = xdgMac;
-      }
-    ];
+  providerHomes = [
+    {
+      name = "Linux desktop";
+      config = linux;
+    }
+    {
+      name = "Darwin desktop";
+      config = mac;
+    }
+    {
+      name = "Darwin XDG";
+      config = xdgMac;
+    }
+  ];
   # Small conflicting declarations exercise the checker itself without
   # treating a consumer's additional declarations as provider-owned policy.
   ownershipFixture = target: enable: {
-    configs.editableFiles.editable = true;
+    providerTools.editableTargets = ["editable"];
     home.file = {
       editable = {
         target = ".config/example/config";
@@ -132,18 +120,15 @@
       (check "callbacks follow installation and links" (builtins.elem "linkGeneration" mac.home.activation.onEditableFilesChange.after && builtins.elem "installEditableFiles" mac.home.activation.onEditableFilesChange.after))
       (check "dry-run uses Home Manager run" (lib.hasPrefix "run " mac.home.activation.installEditableFiles.data))
       (check "all constructors still evaluate" (builtins.all (path: lib.hasSuffix ".drv" path) [
-        (provider.lib.mkHome homeArgs).activationPackage.drvPath
-        (provider.lib.mkDarwin macArgs).config.system.build.toplevel.drvPath
+        (fixture.home homeArgs).activationPackage.drvPath
+        (fixture.mac macArgs).config.system.build.toplevel.drvPath
       ]))
       (check "ownership accepts separate paths" (ownershipConflicts (ownershipFixture ".config/other/config" true) == []))
       (check "ownership rejects identical targets" (ownershipConflicts (ownershipFixture ".config/example/config" true) != []))
       (check "ownership rejects an editable entry still enabled for ordinary placement" (ownershipConflicts (lib.recursiveUpdate (ownershipFixture ".config/other/config" false) {home.file.editable.enable = true;}) != []))
       (check "ownership rejects duplicate editable targets" (ownershipConflicts ((ownershipFixture ".config/example/config" false)
         // {
-          configs.editableFiles = {
-            editable = true;
-            ordinary = true;
-          };
+          providerTools.editableTargets = ["editable" "ordinary"];
         })
       != []))
       (check "ownership rejects an ordinary ancestor" (ownershipConflicts (ownershipFixture ".config/example" true) != []))

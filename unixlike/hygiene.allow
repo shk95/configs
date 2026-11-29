@@ -1,0 +1,16 @@
+# Document the standard Linux Homebrew installation prefix.
+api/README.md	`/home/linuxbrew/.linuxbrew`
+# Check the upstream installer at its Linux prefix.
+modules/programs/package-managers/homebrew/bootstrap.sh	prefix=/home/linuxbrew/.linuxbrew
+# Resolve the upstream Linux brew executable.
+modules/programs/package-managers/homebrew/module.nix	else "/home/linuxbrew/.linuxbrew/bin/brew"
+# Create the upstream installation directory on NixOS.
+modules/programs/package-managers/homebrew/module.nix	systemd.tmpfiles.settings."homebrew-prefix"."/home/linuxbrew/.linuxbrew"
+# Expose the upstream bin directory on the Linux PATH.
+modules/programs/package-managers/homebrew/module.nix	prefix = "/home/linuxbrew/.linuxbrew";
+# Verify executable resolution through the upstream prefix.
+tool/checks/fixtures/provider-api/channels.nix	"/home/linuxbrew/.linuxbrew/bin/hello"
+# Verify ownership of the standard installation directory.
+tool/checks/host-api-test	systemd.tmpfiles.settings."homebrew-prefix"."/home/linuxbrew/.linuxbrew"
+# Verify the Linux brew executable exposed to consumers.
+tool/checks/host-api-test	"/home/linuxbrew/.linuxbrew/bin/brew"

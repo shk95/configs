@@ -1,6 +1,7 @@
-_: {
-  programCatalog.cryptomator = {
-    profiles = ["darwin"];
+import ../../../api/define-program.nix {
+  id = "cryptomator";
+  group = "security";
+  supply = {
     platforms = ["aarch64-darwin"];
     providers.homebrew = {
       identifier = "cryptomator";

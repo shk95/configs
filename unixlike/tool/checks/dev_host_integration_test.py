@@ -46,10 +46,9 @@ class BidirectionalTest(unittest.TestCase):
             remote = self.base / (root.name + '.git')
             run(['git', 'init', '--bare', '-q', '-b', 'master', remote], self.base)
             run(['git', 'remote', 'add', 'origin', remote], root)
-        for name in ('main.py', 'run'):
-            target = self.provider / 'unixlike/tool/dev-host' / name
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(SOURCE / name, target)
+        target = self.provider / 'unixlike/tool/dev-host/main.py'
+        target.parent.mkdir(parents=True)
+        shutil.copy2(SOURCE / 'main.py', target)
         write(self.provider / 'unixlike/flake.nix',
               '{ outputs = _: { shared = import ./shared.nix; }; }')
         write(self.provider / 'unixlike/shared.nix', '"baseline"')
@@ -130,7 +129,7 @@ with Path(os.environ['FIXTURE_RUNTIME'] + '.publications').open('a') as log:
         self.pins = [(self.consumer / p).read_bytes() for p in ('flake.nix', 'flake.lock')]
 
     def command(self, *args, success=True):
-        argv = [self.provider / 'unixlike/tool/dev-host/run', *args]
+        argv = [self.provider / 'unixlike/tool/dev-host/main.py', *args]
         if success:
             return run(argv, self.provider, self.env)
         result = subprocess.run([str(v) for v in argv], cwd=self.provider,
@@ -208,10 +207,9 @@ class ReadOnlyInfoTest(unittest.TestCase):
                         GIT_AUTHOR_NAME='Fixture', GIT_COMMITTER_NAME='Fixture',
                         GIT_AUTHOR_EMAIL='fixture@example.invalid', GIT_COMMITTER_EMAIL='fixture@example.invalid')
         run(['git', 'init', '-q', '-b', 'master'], self.provider, self.env)
-        for name in ('main.py', 'run'):
-            target = self.provider / 'unixlike/tool/dev-host' / name
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(SOURCE / name, target)
+        target = self.provider / 'unixlike/tool/dev-host/main.py'
+        target.parent.mkdir(parents=True)
+        shutil.copy2(SOURCE / 'main.py', target)
         write(self.provider / 'tracked', 'same bytes')
         run(['git', 'add', '.'], self.provider, self.env)
         run(['git', 'commit', '-qm', 'fixture'], self.provider, self.env)
@@ -221,7 +219,7 @@ class ReadOnlyInfoTest(unittest.TestCase):
         os.utime(path, (1, 1))
 
     def command(self, *args, success=True):
-        argv = [self.provider / 'unixlike/tool/dev-host/run', *args]
+        argv = [self.provider / 'unixlike/tool/dev-host/main.py', *args]
         result = subprocess.run([str(v) for v in argv], cwd=self.provider, env=self.env,
                                 text=True, capture_output=True)
         self.assertEqual(result.returncode == 0, success, result.stdout + result.stderr)

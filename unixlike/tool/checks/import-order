@@ -3,7 +3,7 @@
 #
 # INV unixlike/import-order-independence
 #
-# import-tree gathers every file under modules/ in walk order and flake-parts
+# import-tree gathers program definitions and environment fragments. flake-parts
 # merges their contributions. A list-valued option two files contribute to at
 # the same priority is merged in that order, so a value that is correct only
 # because two files happen to sort a certain way breaks on a rename, silently.
@@ -39,40 +39,51 @@ fi
 
 extra=
 if [ -n "${1:-}" ]; then
-  extra=$(CDPATH= cd -- "$1" && pwd)
-  extra_expr="++ tree.leafs \"$extra\""
-else
-  extra_expr=
+  extra=$(CDPATH= cd -- "$1" && pwd -P)
 fi
 
 printf '→ composing every host in walk order and reversed%s\n' "${extra:+ (with $extra)}"
 
 # `self` is the real flake, so a module that read `inputs.self.<output>`
 # would see the walk-order composition in both runs; today only `outPath` is
-# read (modules/foundation/program-supply/package-ownership.nix), which is the same either way.
+# read (provider/package-ownership.nix), which is the same either way.
 # Pass the path as data, not interpolated Nix source (quotes and backslashes
 # are legal directory names). Always overwrite the internal environment value.
-result=$(IMPORT_ORDER_MODULE_ROOT="$module_root" nix eval --impure --json --expr "
+result=$(IMPORT_ORDER_MODULE_ROOT="$module_root" IMPORT_ORDER_EXTRA="$extra" nix eval --impure --json --expr "
   let
     moduleRoot = builtins.getEnv \"IMPORT_ORDER_MODULE_ROOT\";
-    flake = builtins.getFlake (toString ./.);
+    flake = builtins.getFlake (\"path:\" + toString ./.);
     inputs = flake.inputs // { self = flake; };
     lib = inputs.nixpkgs.lib;
-    tree = inputs.import-tree.withLib lib;
-    modules = tree.leafs (if moduleRoot == \"\" then flake.outPath + \"/modules\" else moduleRoot) $extra_expr;
-    compose = files: inputs.flake-parts.lib.mkFlake { inherit inputs; } { imports = files; };
-    toplevels = outputs: {
+    extra = builtins.getEnv \"IMPORT_ORDER_EXTRA\";
+    registry = import (flake.outPath + \"/provider.nix\") { inherit inputs; };
+    collect = (inputs.import-tree.withLib lib).leaves;
+    sources = if moduleRoot == \"\" then registry.sources else {
+      programs = [];
+      environments = collect moduleRoot;
+    };
+    modules = sources // {
+      environments = sources.environments ++ lib.optionals (extra != \"\") (collect extra);
+    };
+    inherit (registry) compose;
+    toplevels = outputs: let
+      fixture = import (flake.outPath + \"/tool/checks/fixtures/environments.nix\") {provider = { inherit inputs; inherit (outputs) lib; };};
+    in if moduleRoot == \"\" then {
+      home.cli = (fixture.home {environment.graphical = false;}).activationPackage.drvPath;
+      linux.desktop = (fixture.linux {environment.graphical = true;}).config.system.build.toplevel.drvPath;
+      darwin.desktop = (fixture.mac {}).config.system.build.toplevel.drvPath;
+    } else {
       homeConfigurations = lib.mapAttrs (_: c: c.activationPackage.drvPath) outputs.homeConfigurations;
       nixosConfigurations = lib.mapAttrs (_: c: c.config.system.build.toplevel.drvPath) outputs.nixosConfigurations;
       darwinConfigurations = lib.mapAttrs (_: c: c.config.system.build.toplevel.drvPath) outputs.darwinConfigurations;
     };
     forward = toplevels (compose modules);
-    reversed = toplevels (compose (lib.reverseList modules));
+    reversed = toplevels (compose (lib.mapAttrs (_: lib.reverseList) modules));
     differing = lib.concatStringsSep \" \" (lib.concatLists (lib.mapAttrsToList (flavour: hosts:
       lib.mapAttrsToList (host: _: \"\${flavour}.\${host}\")
         (lib.filterAttrs (host: path: reversed.\${flavour}.\${host} != path) hosts)) forward));
   in {
-    files = builtins.length modules;
+    files = builtins.length modules.programs + builtins.length modules.environments;
     same = forward == reversed;
     inherit forward reversed differing;
   }")

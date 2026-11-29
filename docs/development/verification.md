@@ -114,13 +114,10 @@ extensions, an independently locked synthetic consumer, payloads, provider
 scripts, evaluation coverage and import-order independence. Run an individual
 fixture while working on its implementation; run the suite on the final result.
 
-Every synthetic configuration is evaluated to its toplevel derivation. Host
-closures and VM sessions are not built by default. Flake checks realize focused
-provider-owned source transformations such as carried patches, plus native parser validation of generated
-Niri and Noctalia configuration files. Host reproductions run in the consumer and are not provider release
-qualification. Real host builds and runtime belong to the
-consumer. The public configs-host-template is checked on its own source and pin;
-provider verification does not fetch a moving template or private consumer.
+The host API fixtures evaluate a disposable consumer's NixOS, Darwin and Home
+outputs. Flake checks build focused provider-owned artifacts, including source
+patches and generated configuration files for native parser checks. The host
+repository verifies its own pinned outputs, closure builds and runtime.
 
 Payload parsers use the provider's locked Nix input. Evaluation does not cover
 payload syntax because Nix copies these files without reading them.

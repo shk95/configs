@@ -390,8 +390,8 @@ class Mechanics(unittest.TestCase):
         shutil.copy(ROOT / 'unixlike/tool/checks/test', entry)
         (fixture / 'prerequisite').write_text('require_command() { return 0; }\n')
         tools = ['just-entry-test', 'dev-host-test', 'refresh-inputs-test', 'karabiner-entry-test',
-                 'eval-coverage-test', 'prerequisite-test']
-        provider = ['programs-test', 'darwin-capture-test', 'payloads-test', 'karabiner-test',
+                 'prerequisite-test']
+        provider = ['programs-test', 'homebrew-bootstrap-test', 'darwin-capture-test', 'payloads-test', 'karabiner-test',
                     'editable-files-test', 'flake-test', 'composition-test', 'import-order-test', 'evaluate']
         for name in {*tools, *provider, 'payloads'}:
             check = fixture / name

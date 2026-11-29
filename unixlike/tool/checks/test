@@ -1,6 +1,6 @@
 #!/bin/sh
 # One provider suite: contract, composition, payloads and provider tooling.
-# Configuration outputs are synthetic evaluation witnesses, not host targets.
+# Native evaluator fixtures exercise the program environment on each platform.
 # INV unixlike/provider-input-refresh-bounded
 # INV unixlike/host-written-payload-projected
 # INV unixlike/eval-covers-every-host
@@ -16,13 +16,13 @@ case "${1:-}" in
   --provider) shift ;;
   *)
     for suite in just-entry-test dev-host-test refresh-inputs-test karabiner-entry-test \
-      eval-coverage-test prerequisite-test; do
+      prerequisite-test; do
       "$checks/$suite"
     done
     [ "${1:-}" != --tools ] || exit 0
     ;;
 esac
-for suite in programs-test darwin-capture-test \
+for suite in programs-test homebrew-bootstrap-test darwin-capture-test \
   payloads-test karabiner-test editable-files-test flake-test composition-test \
   import-order-test; do
   "$checks/$suite"

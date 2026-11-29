@@ -391,7 +391,7 @@ expect() {
   fi
 }
 
-expect unixlike "$classify" --files unixlike/modules/programs/development/git.nix
+expect unixlike "$classify" --files unixlike/modules/programs/git-tools/git.nix
 # INV repository/scope-ownership
 # unixlike/modules/programs/desktop-tools/karabiner/tool is the Unix-like domain's own Mac tooling:
 # it reads and writes a Unix-like payload, its evidence lane is a Mac, and
@@ -404,7 +404,7 @@ expect unixlike "$classify" --files unixlike/modules/programs/desktop-tools/kara
 # the second belongs is a separate decision. A similar prefix outside the
 # domain has no owner, and neither do the locations the tree was moved from.
 expect unixlike "$classify" --files unixlike/flake.nix
-expect unixlike "$classify" --files unixlike/modules/programs/development/git.nix
+expect unixlike "$classify" --files unixlike/modules/programs/git-tools/git.nix
 expect unixlike "$classify" --files unixlike/payloads.json
 expect unixlike "$classify" --files unixlike/tool/checks/test
 expect unixlike "$classify" --files .envrc
@@ -503,8 +503,8 @@ if printf '' | "$root/tool/dispatch/select" push >/dev/null 2>&1; then
   exit 1
 fi
 
-kdl_modified=$(printf 'M\tunixlike/modules/programs/terminal/zellij/config.kdl')
-kdl_added=$(printf 'A\tunixlike/modules/programs/terminal/zellij/extra.kdl')
+kdl_modified=$(printf 'M\tunixlike/modules/programs/terminal-multiplexers/zellij/config.kdl')
+kdl_added=$(printf 'A\tunixlike/modules/programs/terminal-multiplexers/zellij/extra.kdl')
 windows_modified=$(printf 'M\twindows/setup.ps1')
 docs_modified=$(printf 'M\tdocs/status/repository.md')
 unknown_modified=$(printf 'M\tunexpected.file')
@@ -533,10 +533,10 @@ unixlike:payloads' commit "$darwin_tool_modified"
 # A payload beside its module narrows the same way a payload tree used to, and
 # the module next to it does not: under the concern-first layout the file's
 # suffix is what separates what the evaluator reads from what it copies.
-unixlike_module_modified=$(printf 'M\tunixlike/modules/programs/development/git.nix')
-concern_kdl_modified=$(printf 'M\tunixlike/modules/programs/terminal/zellij/config.kdl')
+unixlike_module_modified=$(printf 'M\tunixlike/modules/programs/git-tools/git.nix')
+concern_kdl_modified=$(printf 'M\tunixlike/modules/programs/terminal-multiplexers/zellij/config.kdl')
 expect_units 'unixlike:payloads' commit "$concern_kdl_modified"
-concern_module_modified=$(printf 'M\tunixlike/modules/programs/terminal/zellij/module.nix')
+concern_module_modified=$(printf 'M\tunixlike/modules/programs/terminal-multiplexers/zellij/module.nix')
 expect_units 'unixlike:format
 unixlike:lint
 unixlike:payloads' commit "$concern_module_modified"
@@ -605,7 +605,7 @@ expect_units '' ci "$(printf 'M\tdocs/status/unixlike.md\nM\tdocs/status/windows
 expect_units 'unixlike:suite' ci "$concern_kdl_modified"
 expect_units 'unixlike:suite' ci "$(printf 'M\tunixlike/modules/programs/desktop-tools/paneru/init.lua\nM\tunixlike/release.json')"
 expect_units 'unixlike:suite' ci "$(printf 'M\tunixlike/modules/programs/desktop-tools/karabiner/units.json')"
-expect_units 'unixlike:suite' ci "$(printf 'T\tunixlike/modules/programs/terminal/zellij/config.kdl')"
+expect_units 'unixlike:suite' ci "$(printf 'T\tunixlike/modules/programs/terminal-multiplexers/zellij/config.kdl')"
 expect_units 'unixlike:suite' ci "$unixlike_module_modified"
 expect_units 'unixlike:suite' ci "$(printf 'M\tunixlike/flake.lock')"
 expect_units 'unixlike:tools' ci "$(printf 'M\tunixlike/tool/dev-host/main.py')"
@@ -1552,6 +1552,17 @@ printf 'error: path %s»/%s/programs/x.nix%s does not exist\n' "'" home "'" \
 printf 'doc.md\t/%s/programs/\n' home \
   >"$hygiene_repo/tool/version-control/hygiene.allow"
 hygiene_expect_pass 'exclusion, a live entry the scanner would not have flagged'
+
+# Domain-owned literals are confined to the domain and go stale with its file.
+hygiene_new
+mkdir -p "$hygiene_repo/unixlike"
+printf 'prefix=/%s/%s\n' home fixture >"$hygiene_repo/unixlike/config"
+printf 'config\t/%s/%s\n' home fixture >"$hygiene_repo/unixlike/hygiene.allow"
+hygiene_expect_pass 'exclusion, a domain-owned literal'
+cp "$hygiene_repo/unixlike/config" "$hygiene_repo/config"
+hygiene_expect_fail 'exclusion, a domain declaration cannot forgive a repository file' 'absolute home path'
+printf 'new prefix\n' >"$hygiene_repo/unixlike/config"
+hygiene_expect_fail 'exclusion, a stale domain declaration' 'stale entry'
 
 # The allow file is read from the index for the same reason the inventory is.
 # An unstaged entry forgives nothing: an exclusion is a committed, reviewable

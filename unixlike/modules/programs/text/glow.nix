@@ -1,6 +1,9 @@
-_: {
-  programCatalog.glow = {
-    profiles = ["shared"];
+import ../../../api/define-program.nix {
+  id = "glow";
+  group = "text";
+  preferences.lightStyle.providerGlow.style = "light";
+  supply = {
+    nativeEnable = ["providerGlow" "enable"];
     providers.nix.identifier = "glow";
   };
   modules.homeManager.shared = {
@@ -9,6 +12,8 @@ _: {
     pkgs,
     ...
   }: let
+    style = config.providerGlow.style;
+    settings = (pkgs.formats.yaml {}).generate "glow.yml" {inherit style;};
     # Glow 3.0.0's TUI reads GLAMOUR_STYLE ahead of its YAML/CLI style.
     # Clear it only in this process so its own configuration controls both views.
     glow = pkgs.symlinkJoin {
@@ -20,6 +25,19 @@ _: {
       '';
     };
   in {
-    home.packages = lib.optional config.providerTools.programs.glow.enable glow;
+    options.providerGlow = {
+      enable = lib.mkEnableOption "the wrapped Glow executable";
+      style = lib.mkOption {
+        type = lib.types.nullOr lib.types.str;
+        default = null;
+        internal = true;
+      };
+    };
+    config = {
+      providerGlow.enable = lib.mkDefault config.providerTools.programs.glow.nixSelected;
+      home.packages = lib.optional config.providerGlow.enable glow;
+      xdg.configFile."glow/glow.yml" = lib.mkIf (style != null) {source = lib.mkDefault settings;};
+      home.file."Library/Preferences/glow/glow.yml" = lib.mkIf (style != null && pkgs.stdenv.hostPlatform.isDarwin) {source = lib.mkDefault settings;};
+    };
   };
 }

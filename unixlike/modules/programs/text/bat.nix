@@ -1,6 +1,7 @@
-_: {
-  programCatalog.bat = {
-    profiles = ["shared"];
+import ../../../api/define-program.nix {
+  id = "bat";
+  group = "text";
+  supply = {
     nativeEnable = ["programs" "bat" "enable"];
     providers.nix.identifier = "bat";
   };
@@ -14,7 +15,7 @@ _: {
     # below — and `programs.bat` contributes the package itself, so it does not
     # have a separate package-only supply declaration.
     programs.bat = {
-      enable = lib.mkDefault config.providerTools.programs.bat.enable;
+      enable = lib.mkDefault config.providerTools.programs.bat.nixSelected;
 
       config = {
         # Follow the terminal's ANSI palette, including Bluegray Light and

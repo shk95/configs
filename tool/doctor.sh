@@ -63,7 +63,7 @@ if [ "$scope" = all ] || [ "$scope" = unixlike ]; then
       case "$err" in
         *"experimental Nix feature"*)
           bad "nix-command/flakes not enabled by default" \
-              'export NIX_CONFIG="experimental-features = nix-command flakes" until the first home-manager switch writes it for you (see unixlike/modules/foundation/nix/shared.nix)'
+              'export NIX_CONFIG="experimental-features = nix-command flakes" until the first home-manager switch writes it for you (see unixlike/modules/environments/shared/nix.nix)'
           ;;
         *)
           detail=$(printf '%s\n' "$err" \

@@ -6,24 +6,25 @@ checks=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 require_command nix nix-store
 cd "$checks/../../.."
 runtime=$(nix build --no-link --print-out-paths --impure --expr '
-  let p = (builtins.getFlake (toString ./unixlike)).inputs.nixpkgs.legacyPackages.${builtins.currentSystem};
+  let p = (builtins.getFlake ("path:" + toString ./unixlike)).inputs.nixpkgs.legacyPackages.${builtins.currentSystem};
   in p.buildEnv { name = "editable-files-test-runtime"; paths = [(p.python3.withPackages (ps: [ps.kdl-py])) p.diffutils p.patch p.zsh p.zellij]; }')
 export PATH="$runtime/bin:$PATH"
 python3 -B "$checks/editable-files-test.py"
+python3 -B "$checks/capture-test.py"
 python3 -B "$checks/zellij-session-test.py"
 nix eval --impure --json --expr '
   import ./unixlike/tool/checks/fixtures/editable-files.nix {
-    provider = builtins.getFlake (toString ./unixlike);
+    provider = builtins.getFlake ("path:" + toString ./unixlike);
   }' | python3 -c 'import json, sys; r = json.load(sys.stdin); assert r["failures"] == [], r; print("✓ editable-file composition: %s cases" % r["count"])'
 
 # Exercise the real Nix GC-root registration using only disposable home files.
 baseline=$(nix build --no-link --print-out-paths --impure --expr '
-  let p = (builtins.getFlake (toString ./unixlike)).inputs.nixpkgs.legacyPackages.${builtins.currentSystem};
+  let p = (builtins.getFlake ("path:" + toString ./unixlike)).inputs.nixpkgs.legacyPackages.${builtins.currentSystem};
   in p.writeText "editable-files-fixture" "incoming generation\n"')
 old_directory=$(nix build --no-link --print-out-paths --impure --expr '
-  let p = (builtins.getFlake (toString ./unixlike)).inputs.nixpkgs.legacyPackages.${builtins.currentSystem};
+  let p = (builtins.getFlake ("path:" + toString ./unixlike)).inputs.nixpkgs.legacyPackages.${builtins.currentSystem};
   in p.runCommand "editable-files-old-directory" {} "mkdir -p $out; echo old > $out/config; echo unselected > $out/extra.lua"')
-python3 -B - "$checks/../editable-files" "$baseline" "$old_directory" <<'PY'
+python3 -B - "$checks/../../api/files/editable-files" "$baseline" "$old_directory" <<'PY'
 import json, os, pathlib, subprocess, sys, tempfile
 tool, source, old_directory = sys.argv[1:]
 with tempfile.TemporaryDirectory() as temporary:
@@ -71,14 +72,15 @@ PY
 # This is not a Home Manager or host activation.
 activation=$(nix build --no-link --print-out-paths --impure --expr '
   let
-    provider = builtins.getFlake (toString ./unixlike);
+    provider = builtins.getFlake ("path:" + toString ./unixlike);
+    fixture = import ./unixlike/tool/checks/fixtures/environments.nix {inherit provider;};
     pkgs = provider.inputs.nixpkgs.legacyPackages.${builtins.currentSystem};
     identity = {system = builtins.currentSystem; user = "example"; git = {name = "Example"; email = "example@example.invalid";};};
     home = if pkgs.stdenv.hostPlatform.isDarwin then
-      (provider.lib.mkDarwin (identity // {
+      (fixture.mac (identity // {
         systemModules = [{system.primaryUser = "example"; users.users.example.home = "/Users/" + "example"; homebrew.enable = true; }];
       })).config.home-manager.users.example
-    else (provider.lib.mkHome (identity // {homeDirectory = "/home/" + "example"; environment.graphical = true;})).config;
+    else (fixture.home (identity // {homeDirectory = "/home/" + "example"; environment.graphical = true;})).config;
   in pkgs.writeText "editable-files-activation-command" home.home.activation.installEditableFiles.data')
 python3 -B - "$activation" <<'PY'
 import json, pathlib, shlex, subprocess, sys, tempfile

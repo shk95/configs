@@ -70,7 +70,7 @@ Configure a private recipe from a file outside tracked source:
 ```json
 {
   "version": 1,
-  "release": "unixlike-v1.2.3",
+  "release": "unixlike-v4.0.0",
   "provider_publish": ["/path/to/provider-publication-procedure"],
   "consumer_publish": ["/path/to/consumer-publication-procedure"],
   "verify": ["/path/to/host-functional-check"]

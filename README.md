@@ -27,7 +27,7 @@ TUI.
 
 ```sh
 just browse --query ghostty
-just browse --host 'path:./unixlike#homeConfigurations.example'
+just browse --host 'path:/path/to/hosts#homeConfigurations.example'
 just browse --tree --query 'Windows Terminal'
 ```
 
@@ -38,7 +38,10 @@ tree. The Windows view shows declarations from its manifest.
 unixlike
   flake.nix                   flake definition and lock (unixlike/flake.lock)
   payloads.json               the payload declaration
-  modules/                    flake-parts modules grouped by concern
+  modules/programs/           individual program definitions and preferences
+  modules/environments/       shared environments and session integrations
+  provider.nix                publishes the program catalog and environments
+  host-api/                   composes final host outputs
   tool/checks/                the Unix-like check suite
 
 windows
@@ -52,283 +55,44 @@ common
                               (created only when sharing is justified)
 ```
 
-The Unix-like flake exports typed constructors through `lib.mkNixos`,
-`lib.mkDarwin` and `lib.mkHome`. Real host identities and final outputs live in
-the private `configs-hosts` repository, where each host pins this provider in
-its own flake and lock. The outputs in this repository use synthetic
-`fixture-*` names and the `example` account to exercise all five NixOS machine
-kinds, Darwin and standalone Home Manager. They are test instances, not
-deployment targets (`docs/status/unixlike.md`).
-
-Graphical Unix-like applications are a separate Home Manager composition
-class. Both WSL outputs are command-line configurations and deliberately
-exclude Linux GUI applications and WSLg integration. They use a Windows-owned
-terminal. Adding WSL GUI support requires a Unix-like policy revision before
-any implementation is planned.
-Ghostty is installed by Homebrew on Darwin while Home Manager owns its shared
-Unix-like configuration.
-
-Provider constructors compose shared and platform-specific Home Manager
-classes. Nix manages the environment and its settings, including settings
-for programs supplied by Homebrew on macOS or mise on Linux. Hosts can
-override selections and control the Homebrew lifecycle. See
-[tool supply and configuration](docs/policy/architecture.md#tool-supply-and-configuration).
-
-Each selectable program has an individual declaration under
-`unixlike/modules/programs/<group>/`. The group is the first directory below
-`programs/`, such as `terminal/`, `development/`, or `network/`.
-Each module registers its program ID once. That declaration names its default
-profiles and its Nix, Homebrew or mise suppliers, including any platform
-defaults. Program-specific settings and payloads live with the declaration.
-
-Program definitions are exposed in `lib.programCatalog`; final configurations
-expose `config.providerTools.inventory`. Inspect them without installing tools:
-
-```sh
-tool/configs programs --catalog
-tool/configs programs path:./unixlike#homeConfigurations.example
-tool/configs programs path:./unixlike#darwinConfigurations.fixture-mac --json
-```
-
-In a consumer `homeModules` extension, use a directory name under
-`providerTools.groups` to override selection for that group. Use
-`providerTools.programs` for individual choices:
-
-```nix
-homeModules = [{
-  providerTools.groups.terminal = false;
-  providerTools.programs.zellij.enable = true;
-}];
-```
-
-An individual choice takes precedence over its group. A group set to
-`null` or left unset uses the program's default profiles. Existing
-environment choices determine the active profiles, such as `shared`,
-`desktop`, `darwin` and `wsl`. A program needs only one of its profiles to
-be active by default. Group selection applies to programs available on the
-host's platform and native module classes. Selected mise tools also enable
-their Nix-supplied manager by default.
-
-Use `providerTools.agents.enable` to change the default coding-agent profile.
-Native module options and `providerTools.excludedPackages` remain available.
-On Darwin, `providerDarwin.appSettings` controls settings for the selected
-Homebrew apps. Ghostty and Karabiner settings follow the final enabled cask
-list.
-
-In the inventory, `selected` identifies the supply chosen by evaluation,
-`source` identifies the declaration, and `deployment` names the home or
-system layer that supplies it. Homebrew entries use the system layer.
-When a native declaration supplies an ID directly, its selected row takes
-the place of an inactive catalog row with that ID. The inventory reports
-requested and evaluated versions. Installed versions are unknown.
-
-Linux uses mise for Claude Code and Codex. macOS uses the Homebrew casks
-`claude-code` and `codex`. A mise version request is optional:
-`providerTools.programs.codex.version = "0.100"`; absent requests use stable
-`latest`. Aqua supplies architecture/libc-aware distributions on supported Linux
-systems; NixOS retains `nix-ld`. Native CLI and sandbox compatibility is separate
-from successful evaluation.
-
-Nix supplies mise and `~/.config/mise/conf.d/10-provider.toml`. Keep temporary
-local tools in writable `~/.config/mise/config.toml`, for example using
-`mise use --global jq@latest`. Managed zsh appends mise shims after existing Nix
-commands. Configuration application installs missing declared tools only and
-reports installation failure. Run
-`mise upgrade --global` explicitly to update supplementary tools; automatic
-updates and pruning are disabled. Current Aqua metadata supplies release
-layout and platform mappings independently of the locked mise binary. Local configuration and previous versions
-are preserved. Ordinary upgrades keep version requests; changing a managed
-request belongs in Nix, because the provider fragment is read-only.
-
 Windows desired state is declared directly in
 `windows/desired/manifest.json`. Its payloads, including the Windows-owned
 WezTerm and Zellij copies, live below `windows/desired/files/`. Neither requires
 Nix to author, validate, or consume.
 
-## Unix-like 3.0 migration
+## Unix-like hosts
 
-This release moves personal preferences and complete application files into
-consumer modules. Review the settings your hosts rely on before updating the
-provider pin.
+A consumer pins the [Unix-like flake](unixlike/flake.nix) and passes its host
+directory to `inputs.configs.lib.mkHostFlake`. Each machine selects profiles.
+Profiles choose environments, program groups, individual programs and preferences.
+The framework resolves those choices against the machine's catalog and supplies
+the target modules and state versions. The consumer owns its accounts, hardware
+and activation.
 
-- Move any desired `anki`, `google-drive`, `hiddenbar`, or `swift-shift`
-  casks into `homebrew.casks` in Darwin `systemModules`. Remove the old
-  `providerTools.programs` references to those IDs.
-- Select D2Coding with `providerTools.programs.d2coding-nerd-font.enable = true`
-  in desktop or WSL `homeModules`. Select the Hack cask on Darwin with
-  `providerTools.programs.font-hack-nerd-font.enable = true`. Set terminal font
-  families in the consumer's application settings.
-- Connect host-owned Karabiner and symbolic hotkey documents through
-  `providerDarwin.capture.*.settingsDocument`. Explicitly enable a unit to
-  use its public example. See [Darwin capture](unixlike/tool/darwin-capture/README.md#darwin-settings-documents).
-- Use native options for the preferences your host needs. For complete
-  application files, select the host's file through the existing module
-  option. To keep WezTerm's `local.lua` support, supply a
-  `xdg.configFile."wezterm/wezterm.lua".source` that loads it. To retain
-  Zellij's named-session behavior, set `session_name` and `attach_to_session`
-  in `programs.zellij.extraConfig`.
-- Add any host-specific Linux idle actions in `services.hypridle.settings.listener`.
-  A consumer list replaces the provider's 15-minute lock default, so include
-  the lock action when the host should retain it.
+For example, `profiles = ["tools"];` in a machine's `host.nix` selects
+`shared/profiles/tools.nix` in the consumer checkout. From that checkout:
+
+```sh
+nix run .#host-settings -- catalog example
+nix run .#host-settings -- explain example git
+```
+
+- [Create a host, compose profiles and build its output](unixlike/host-api/README.md).
+- [Define a program, a preference or a supply channel](unixlike/api/README.md).
+- [Review compatibility and migration before updating a pin](unixlike/release.json).
 
 ## Develop
 
-Use `tool/configs workflow inspect` to see the current branch, changes and
-integration target. Follow the [branch and commit procedure](docs/development/authoring.md#branch-and-commit-flow)
-to start or continue work in the agreed checkout.
+See [CONTRIBUTING](CONTRIBUTING.md) for clone setup, authoring and verification.
+Use `tool/configs help` to list repository operations. For Unix-like work, enter
+the pinned tools with `nix develop ./unixlike` or allow the checkout's direnv
+environment. Local additions belong in the ignored `.envrc.local`.
 
-For a new clone, prepare hooks; inspect unverified capabilities before relying
-on them or after the environment changes:
-
-`tool/configs help` lists the repository commands intended for direct use.
-
-```sh
-tool/configs setup
-tool/configs setup --fix
-tool/configs doctor
-```
-
-Pass a scope such as `tool/configs doctor repository` when a foreign-platform
-capability is irrelevant to the current change. The [environment procedure](docs/development/environment.md)
-lists prerequisites and explains the capability summary. These commands are
-not a sequence to repeat when continuing work.
-
-For Unix-like development, allow the committed direnv environment once per
-clone, or enter it explicitly with `nix develop ./unixlike`:
-
-```sh
-direnv allow
-```
-
-Entering the repository then loads `devShells.default` from the flake. Put
-machine-local environment additions in `.envrc.local`; it is sourced when
-present and is intentionally ignored by Git.
-
-Run checks for the domain you changed. `CONTRIBUTING.md` lists the workflows.
-
-For a new one-commit task whose selected workspace is the current master
-checkout, for example:
-
-```sh
-tool/configs workflow start --commits one --workspace current
-# Edit the owning source, then run the applicable development checks.
-unixlike/tool/checks/format
-unixlike/tool/checks/lint
-```
-
-The [verification procedure](docs/development/verification.md#development-feedback-before-a-commit)
-maps dirty-source, staged-only and committed-candidate work to existing checks.
-Commit only when authorized. Start a larger outcome with
-`workflow start --topic <outcome>` and the agreed workspace, then verify and
-merge its exact SHA with `workflow merge` as described in CONTRIBUTING. Push and domain release remain separate authorized operations.
-CI runs on master pushes and optional topic PRs; ordinary master work needs
-no mandatory PR admission.
-
-Update the four permitted Unix-like inputs from current `master` using
-**Actions → Manual Unix-like input patch → Run workflow**, selecting `master`.
-The shared path creates one input patch PR directly against master, waits for
-CI, merges through branch protection and publishes the next Unix-like patch tag.
-It does not publish Windows or activate a host. The API/CLI entry is:
-
-```sh
-gh workflow run manual-release.yml --ref master
-```
-
-The daily 01:17 Asia/Seoul schedule uses the same patch path and CI completion
-events continue it. General development and its releases remain independently
-operated on master and topics. Manual success does not prove the scheduled trigger ran.
-See `CONTRIBUTING.md` for prerequisites, wait limits and recovery.
-
-Agent-assisted work follows `AGENTS.md`, `CONTRIBUTING.md` and `tool/configs`.
-Optional external orchestration adds no project policy or installation
-prerequisite; the repository supplies the complete operating contract.
-
-There is no dev promotion or general PR requirement. Use `tool/configs policy
-show` for mechanical rules and `workflow inspect` for actual state and stored
-operation inputs. Candidate CI may be dispatched for exact base/head SHA on
-master without a PR; `workflow check/merge --ci-run <id>` validates its live
-proof. Worktree removal requires preservation review and an exact reviewed
-head. Ordinary force pushes refuse; the separately adopted human-approved
-maintenance workflow is the only isolated-capability exception.
-
-The Justfile exposes the provider checks:
-
-```sh
-just doctor
-just format-check
-just lint
-just payloads
-just test
-just check
-
-just karabiner-check   # Compare this Mac with the bundled public examples
-just karabiner-test
-```
-
-To check a Mac against its selected host documents, use the `preview` step of
-the [pinned capture workflow](CONTRIBUTING.md#capture-darwin-host-documents).
-For each document with host source, match the proposal entry by `unit` and
-compare its `document.settings` with the existing document's `settings`.
-Preview writes a private proposal and leaves the settings in place.
-
-`just check` verifies the provider contract, synthetic composition evaluation,
-locked payload parsers and owned tools. Focused generated-file and source-patch checks build the
-provider's own artifacts; this does not build or run a consumer host. The
-public [configs-host-template](https://github.com/shk95/configs-host-template)
-illustrates API adoption and owns verification of its own examples and pin.
-
-Host-specific Justfile recipes refuse to use the provider's synthetic
-outputs. Evaluate, build and activate a real host from its reviewed private
-consumer flake under `configs-hosts/hosts/<host>/`.
-
-### Git commands that get no alias
-
-`unixlike/modules/programs/development/git.nix` declares this repository's
-`programs.git.settings.alias` set and, beside it, a comment naming the Git
-commands that deliberately stay unaliased because knowing them is more useful
-than shortening them:
-
-- `git show` for the last commit with its patch, `git show --stat` for just
-  the summary, and `git show <ref>` for any other commit.
-- `git diff` (unstaged) versus `git diff --cached` (staged, aliased `dc`)
-  versus `git diff HEAD` (both at once) — the three-way distinction behind
-  most "the diff looks wrong" confusion.
-- `git log -p -1`, and `git log -p -- <path>` to follow one file.
-- `git show HEAD@{1}` with `git reflog` to recover a previous position.
-- `git range-diff` to compare two versions of a series.
-
-See the comment in `unixlike/modules/programs/development/git.nix` for the reasoning; this list only
-repeats the names so a maintainer can find them without opening a Nix module.
-
-### Markdown and fuzzy search
-
-`glow README.md` renders a document; `glow` opens the Markdown browser (Enter
-opens a document, Esc returns, q quits). Both use the bundled `light` style.
-The generated `glow/glow.yml` is read-only: edit `unixlike/modules/programs/text/glow.nix`,
-not `glow config`. XDG configuration is installed on every home; Darwin also
-gets the native `~/Library/Preferences/glow/glow.yml` fallback.
-`GLOW_CONFIG_HOME` can select an alternative config directory. The glow wrapper
-clears `GLAMOUR_STYLE` only for glow so the TUI follows the same style setting
-as the CLI. Redirected output uses upstream's uncoloured style unless `--style`
-is explicitly supplied; it is not a terminal-colour preview. Only the style is
-configured: glow's application defaults include hidden and ignored files
-(`all=true`) and adapt the width to the terminal (`width=0`, falling back to 80
-columns without a terminal). These differ from the `all=false`, `width=80` in
-upstream's first-run generated config file.
-
-In the configured zsh, fzf owns Ctrl-R (history into the buffer, without
-execution), Ctrl-T (insert paths), and Alt-C (change directory). Enter accepts;
-Esc or Ctrl-C cancels. Ctrl-T and fuzzy path completion support Tab/Shift-Tab
-to select multiple entries. Type `**` then Tab for fuzzy completion, for
-example `cat **`; ordinary Tab completion remains available. `sk` stays
-installed as a separate command without zsh shortcut integration.
-
-fzf uses a reverse list, a border and 40% height with terminal ANSI colours.
-The current row uses bold default foreground; the border and separator use
-ANSI 8. Matching, walkers and other widget behavior retain upstream defaults.
-If the terminal intercepts Alt-C, press Esc then lowercase `c` within 200 ms
-(`KEYTIMEOUT=20`). After that timeout Esc enters vi command mode, where `/`
-and `n`/`N` still provide native history search.
+Run `just check` from this repository to verify the provider. The suite checks
+program selection, a standalone catalog, disposable host flakes and generated
+artifacts. Use `just --list` for individual checks and the
+[local provider workflow](unixlike/tool/dev-host/README.md) for testing a change
+against a consumer. The consumer builds and activates its own host.
 
 ## Windows
 
@@ -469,8 +233,6 @@ change. Domain tags and evidence requirements are defined in
 No activation or Apply is a routine check. Perform either only deliberately on
 the matching host.
 
-Scheduled releases use domain-owned SemVer declarations and the standard
-GitHub PR/CI/Environment path. Initial Unix-like and Windows versions are
-independently 1.0.0. Automatic refresh changes only four permitted inputs; host
-adoption and deployment remain explicit. See CONTRIBUTING.md, "Bounded scheduled
-release", for setup, the 05/06/07 schedule and original-SHA recovery.
+Each releasing domain owns its version declaration. The
+[bounded input patch procedure](docs/development/publication.md#bounded-scheduled-release)
+describes automated Unix-like input updates and release recovery.

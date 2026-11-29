@@ -4,7 +4,7 @@ rationale: docs/policy/architecture.md § Unix-like domain
 enforced-by: tool unixlike/modules/programs/desktop-tools/karabiner/tool
 enforced-by: fixture unixlike/tool/checks/karabiner-test
 enforced-by: fixture unixlike/tool/checks/karabiner-entry-test
-enforced-by: schema unixlike/tool/darwin-capture/engine.py
+enforced-by: schema unixlike/modules/programs/desktop-tools/karabiner/engine.py
 enforced-by: schema unixlike/modules/programs/desktop-tools/karabiner/module.nix
 enforced-by: fixture unixlike/tool/checks/darwin-capture-test.py
 enforced-by: fixture unixlike/tool/checks/darwin-capture-consumer-test
@@ -14,15 +14,12 @@ Most Unix-like payloads are delivered as a link into the Nix store, so the
 question of what the repository owns in the file never arises: it owns the
 whole file. An application that unlinks and rewrites its own configuration
 cannot be delivered that way, and desired state then has to say which members
-of that file it owns. Saying it once, in the payload, is what keeps the three
-directions honest: the same declaration decides what counts as drift, what is
-written over the host's own members, and what may be read back into the
-payload. A second declaration — a list of keys to ignore — would be free to
-drift from the payload and would fail open on a member nobody thought about.
+of that file it owns. One unit declaration determines which changes count as
+drift, which members apply can replace, and which members capture can read
+back into a document.
 
-The projection is onto the members the payload declares, not onto every member
-it happens to contain: a declared member is taken whole, with everything
-beneath it, and an undeclared member of the same document is left where it is.
+Each declared member is compared as a whole, including its nested values.
+Undeclared siblings remain under the application's control.
 The fixture holds both directions, because either half alone is useless. A
 projection that reported the host's own runtime members would make every
 application save a drift; one that missed a changed declared member would make
@@ -44,7 +41,5 @@ Active host documents replace whole units; configs source returns provider
 defaults while retaining dormant data. Disabled units do not load documents.
 Missing required parents/entries and unsupported deletion/reset shapes refuse.
 
-The legacy executable retains provider projection and comparison compatibility.
-The retired publication entry refuses arguments without reading host settings
-or performing Git mutation. Host-document capture and typed consumption use
-their declared finite units independently of that historical protocol.
+The local comparison tool passes the bundled examples to the same check adapter.
+The examples supply values and `units.json` defines the ownership boundary.

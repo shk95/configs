@@ -1,0 +1,74 @@
+#!/bin/sh
+# Exercise the exported app in a consumer with no tools of its own.
+# INV unixlike/eval-covers-every-host
+set -eu
+provider=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
+consumer=$(mktemp -d)
+trap 'rm -rf "$consumer"' EXIT
+cd "$consumer"
+unset CONFIGS_PROVIDER_OVERRIDE
+host='desk."lab"-${room}'
+mkdir -p "hosts/$host" shared/profiles
+cat > flake.nix <<EOF
+{
+  inputs.configs.url = "path:$provider";
+  outputs = inputs: inputs.configs.lib.mkHostFlake {
+    inherit inputs;
+    hostDirectory = ./hosts;
+    flake.lib.directNamed = (inputs.configs.lib.hosts.mkHome {
+      profileDirectory = ./shared/profiles;
+      profiles = ["terminal"];
+      system = "x86_64-linux"; user = "example"; homeDirectory = "/srv/example";
+      git = {name = "Example"; email = "example@example.invalid";};
+    }).config.providerTools.catalogInventory.fzf.selected;
+  };
+}
+EOF
+cat > "hosts/$host/host.nix" <<'NIX'
+{
+  platform = "home"; system = "x86_64-linux"; user = "example";
+  git = {name = "Example"; email = "example@example.invalid";};
+  homeDirectory = "/srv/example";
+  profiles = ["terminal" ../../shared/profiles/appearance.nix];
+}
+NIX
+echo '{imports = [./base.nix]; groups.text = true;}' > shared/profiles/terminal.nix
+cat > shared/profiles/base.nix <<'NIX'
+{lib, ...}: {
+  groups.text = lib.mkDefault false;
+  programs.fzf.preferences = lib.mkIf false ["reverseBorder"];
+  programs.git.enable = true;
+}
+NIX
+echo '{programs.fzf.preferences = ["reverseBorder"];}' > shared/profiles/appearance.nix
+echo 'throw "Unselected profiles must stay lazy"' > shared/profiles/unused.nix
+nix flake lock --quiet path:.
+test "$(nix eval --json .#lib.directNamed)" = true
+query() { nix run --no-write-lock-file .#host-settings -- "$@"; }
+query catalog "$host" fzf | jq -e '.programs.group == "text"' >/dev/null
+query explain "$host" fzf | jq -e '
+  .program.reason == "group" and .program.appliedPreferences == ["reverseBorder"]
+  and .declarations == {group:["shared/profiles/terminal.nix"], enable:[],
+    preferences:{reverseBorder:["shared/profiles/appearance.nix"]}}' >/dev/null
+query explain "$host" git | jq -e '.program.explicit and .declarations.enable == ["shared/profiles/base.nix"]' >/dev/null
+before=$(nix flake metadata --json path:. | jq -r .path)
+echo '{programs.fzf.enable = false;}' > shared/profiles/appearance.nix
+query diff "path:$before" path:. | jq -e --arg host "$host" '
+  .[$host].programs.fzf.selected == {before:true,after:false}' >/dev/null
+query --flake "path:$before" explain "$host" fzf | jq -e '.program.selected' >/dev/null
+# Consumers with an existing layout can point the loader at it.
+mv shared custom
+sed 's|hostDirectory = ./hosts;|hostDirectory = ./hosts; profileDirectory = ./custom/profiles;|' flake.nix > custom-flake
+mv custom-flake flake.nix
+sed 's|../../shared/|../../custom/|' "hosts/$host/host.nix" > custom-host
+mv custom-host "hosts/$host/host.nix"
+query explain "$host" fzf | jq -e '
+  .program.explicit == false and .declarations.enable == ["custom/profiles/appearance.nix"]' >/dev/null
+mv custom/profiles/terminal.nix custom/profiles/renamed.nix
+if query explain "$host" fzf >refusal 2>&1; then
+  echo 'Expected a missing named profile to fail' >&2
+  exit 1
+fi
+grep -F 'Missing host profile:' refusal >/dev/null
+grep -F '/custom/profiles/terminal.nix' refusal >/dev/null
+printf '✓ public host settings app, named profiles and effective declaration sources\n'

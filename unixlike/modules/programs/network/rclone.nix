@@ -1,6 +1,7 @@
-_: {
-  programCatalog.rclone = {
-    profiles = ["shared"];
+import ../../../api/define-program.nix {
+  id = "rclone";
+  group = "network";
+  supply = {
     providers.nix = {
       identifier = "rclone";
       packageOnly = true;

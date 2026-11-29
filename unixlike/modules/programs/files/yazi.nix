@@ -1,7 +1,8 @@
-_: {
+import ../../../api/define-program.nix {
   # terminal file manager
-  programCatalog.yazi = {
-    profiles = ["shared"];
+  id = "yazi";
+  group = "files";
+  supply = {
     nativeEnable = ["programs" "yazi" "enable"];
     providers.nix.identifier = "yazi";
   };
@@ -12,7 +13,7 @@ _: {
     ...
   }: {
     programs.yazi = {
-      enable = lib.mkDefault config.providerTools.programs.yazi.enable;
+      enable = lib.mkDefault config.providerTools.programs.yazi.nixSelected;
       enableZshIntegration = lib.mkDefault true;
       shellWrapperName = lib.mkDefault "yy";
       settings.mgr.sort_by = lib.mkDefault "natural";

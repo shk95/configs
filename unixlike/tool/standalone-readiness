@@ -3,7 +3,6 @@
 
 The declaration is produced by the current trusted host or written explicitly.
 This command never evaluates a candidate, changes a host, or authorizes activation.
-Run contract-inspect separately to compare provider input compatibility.
 """
 
 import argparse
@@ -137,30 +136,21 @@ def main():
     parser.add_argument("--declaration", type=Path, required=True, help="trusted host JSON declaration")
     args = parser.parse_args()
     declaration = json.loads(args.declaration.read_text())
-    if declaration.get("constructor") != "mkHome" or not isinstance(declaration.get("inputs"), dict):
+    if not isinstance(declaration, dict) or declaration.get("constructor") != "mkHome":
         raise ValueError("standalone readiness requires a mkHome host declaration")
-    inputs = declaration["inputs"]
-    user = inputs.get("user")
-    directory = inputs.get("homeDirectory")
+    user = declaration.get("user")
+    directory = declaration.get("homeDirectory")
     if not isinstance(user, str) or not isinstance(directory, str) or not directory.startswith("/"):
         raise ValueError("mkHome declaration requires user and absolute homeDirectory")
-    if "systemModules" in inputs or "homeModules" in inputs:
-        raise ValueError("module contents cannot be serialized in declared inputs")
-    env = inputs.get("environment", {})
-    if not isinstance(env, dict) or any(k not in ("wsl", "graphical") or type(v) is not bool for k, v in env.items()):
-        raise ValueError("environment accepts only boolean wsl and graphical selections")
-    contract_file = Path(os.environ.get(
-        "CONFIGS_UNIXLIKE_CONTRACT",
-        Path(__file__).resolve().parents[1] / "api" / "contract.json",
-    ))
-    contract = json.loads(contract_file.read_text())
-    if contract.get("formatVersion") != 1 or "mkHome" not in contract.get("entryPoints", {}):
-        raise ValueError("unsupported local mkHome contract")
-    if inputs.get("system") not in contract["constraints"]["mkHome"]["systems"]:
-        raise ValueError("declared system is outside the standalone mkHome contract")
-    defaults = contract["entryPoints"]["mkHome"]["inputs"]["environment"]["defaults"]
-    wsl = env.get("wsl", defaults["wsl"])
-    graphical = env.get("graphical", defaults["graphicalWhenWsl"] if wsl else defaults["graphicalOtherwise"])
+    env = declaration.get("environment", {})
+    if not isinstance(env, dict) or set(env) != {"wsl", "graphical", "integrations"} or declaration.get("system") != "x86_64-linux":
+        raise ValueError("expected a resolved standalone host declaration")
+    if type(env["wsl"]) is not bool or type(env["graphical"]) is not bool:
+        raise ValueError("environment.wsl and environment.graphical must be booleans")
+    if not isinstance(env["integrations"], dict) or not all(isinstance(settings, dict) for settings in env["integrations"].values()):
+        raise ValueError("environment.integrations must map integration names to settings")
+    wsl = env["wsl"]
+    graphical = env["graphical"]
     if wsl and graphical:
         raise ValueError("environment.graphical cannot be true when environment.wsl is true")
     selected = {"homeDirectory": directory, "wsl": wsl, "graphical": graphical,

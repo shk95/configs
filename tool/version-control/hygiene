@@ -41,7 +41,7 @@
 # declaration with no file is stale. This file and its allow file are
 # excluded by path because they
 # are the check's own machinery. Everything else is excluded one literal string
-# at a time in tool/version-control/hygiene.allow, because file-granularity
+# at a time in the repository or domain allow file, because file-granularity
 # exclusion would retire the check on the one file that has already drifted.
 #
 # Exit 0 verified, 69 unverified, any other status failed. See
@@ -117,8 +117,8 @@ violation() {
 # ---------------------------------------------------------------------------
 
 # A name, in the sense of an account or host label. `$` and `{` are outside the
-# class on purpose: `/home/${user}` in unixlike/modules/foundation/home-account.nix and
-# `/Users/${user}` in unixlike/modules/platforms/darwin/home.nix are interpolations of
+# class on purpose: `/home/${user}` in unixlike/modules/environments/targets/standalone-home/account.nix and
+# `/Users/${user}` in unixlike/modules/environments/targets/darwin/home.nix are interpolations of
 # a declared value, not names, and do not match at all.
 name='[A-Za-z0-9._-]+'
 
@@ -153,7 +153,7 @@ absolute_home="($posix_home)|($windows_home)|($unc_home)"
 # A quoted right-hand side is a literal in every language here. A bare one is
 # only a literal where the separator is not the spaced ` = ` form; after ` = ` a
 # bare token is an expression -- `user = config.identity.wsl.user` in
-# unixlike/modules/foundation/home-account.nix names no account.
+# unixlike/modules/environments/targets/standalone-home/account.nix names no account.
 keys='(user|username|hostName|hostname|USER|USERNAME|HOSTNAME|COMPUTERNAME)'
 key_start='(^|[^A-Za-z0-9_])'
 assignment=$(printf '%s%s"?([ \t]*[=:][ \t]*("%s"|'\''%s'\'')|(=|[ \t]*:)[ \t]*%s)' \
@@ -180,7 +180,7 @@ sid='S-1-5-21(-[0-9]+){4}'
 grep_tracked() {
   git -c color.grep=never grep --cached -I -n -E -e "$1" -- \
     ':(exclude)tool/version-control/hygiene' \
-    ':(exclude)tool/version-control/hygiene.allow' \
+    ':(exclude)tool/version-control/hygiene.allow' ':(exclude)unixlike/hygiene.allow' \
     ':(exclude)notes/' >"$work/scan" && return 0
 
   grep_status=$?
@@ -201,6 +201,16 @@ grep_tracked() {
 git show ":$allow_file" 2>/dev/null |
   sed -e 's/^#.*//' -e '/^[[:space:]]*$/d' >"$work/allow"
 
+# Domain entries use paths relative to their own tree so the source and its
+# exact exclusion can change together in a single-scope commit.
+if git cat-file -e :unixlike/hygiene.allow 2>/dev/null; then
+  git show :unixlike/hygiene.allow >"$work/unixlike-allow"
+  while IFS= read -r entry || [ -n "$entry" ]; do
+    case "$entry" in ''|'#'*) continue ;; esac
+    printf 'unixlike/%s\n' "$entry" >>"$work/allow"
+  done <"$work/unixlike-allow"
+fi
+
 # A stale exclusion is a failure: without this the allow file becomes the place
 # violations go to be forgotten. "Matches" means the literal still occurs at
 # that path, not that the scanner would have flagged it. The two readings are
@@ -217,7 +227,7 @@ while IFS="$tab" read -r allow_path allow_literal; do
     violation "$allow_file: entry for '$allow_path' has no tab-separated literal"
     continue
   fi
-  if ! git -c color.grep=never grep --cached -q -F -e "$allow_literal" \
+  if ! git --literal-pathspecs -c color.grep=never grep --cached -q -F -e "$allow_literal" \
     -- "$allow_path" 2>/dev/null; then
     violation "$allow_file: stale entry, '$allow_literal' no longer occurs in $allow_path"
   fi

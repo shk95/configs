@@ -1,12 +1,17 @@
 {
   "schemaVersion": 1,
   "payloads": [
+    { "source": "programs/development/nodejs/npm-installed.cjs", "format": "javascript" },
+    { "source": "programs/desktop-tools/karabiner/adapter.py", "format": "python" },
+    { "source": "programs/desktop-tools/karabiner/engine.py", "format": "python" },
     { "source": "programs/desktop-tools/karabiner/karabiner.json", "format": "json" },
     { "source": "programs/desktop-tools/karabiner/symbolic-hotkeys.json", "format": "json" },
     { "source": "programs/desktop-tools/karabiner/units.json", "format": "json" },
     { "source": "programs/desktop-tools/karabiner/tool", "format": "shell" },
     { "source": "programs/desktop-tools/paneru/init.lua", "format": "lua" },
-    { "source": "programs/terminal/wezterm/wezterm.lua", "format": "lua" },
-    { "source": "programs/terminal/zellij/config.kdl", "format": "kdl" }
+    { "source": "programs/package-managers/homebrew/bootstrap.sh", "format": "bash" },
+    { "source": "programs/terminal-emulators/wezterm/wezterm.lua", "format": "lua" },
+    { "source": "programs/terminal-multiplexers/zellij/config.kdl", "format": "kdl" },
+    { "source": "programs/terminal-multiplexers/zellij/zellij-session", "format": "python" }
   ]
 }

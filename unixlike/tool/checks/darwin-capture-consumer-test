@@ -25,9 +25,8 @@ printf '%s\n' '{"formatVersion":1,"source":"configs","settings":{"recovery":[-92
 cat > "$work/flake.nix" <<EOF
 {
   inputs.configs.url = "path:$domain";
-  inputs.nixpkgs.follows = "configs/nixpkgs";
   outputs = {configs, ...}: let
-    make = capture: selected: configs.lib.mkDarwin {
+    make = files: selected: (import (configs.outPath + "/tool/checks/fixtures/environments.nix") {provider=configs;}).mac {
       system = "aarch64-darwin";
       user = "example";
       git = {name = "Example"; email = "example@example.invalid";};
@@ -37,32 +36,25 @@ cat > "$work/flake.nix" <<EOF
         system.primaryUser = "example";
         users.users.example.home = "/Users/" + "example";
       }];
-      homeModules = [{providerDarwin.capture = capture; providerTools.programs.karabiner-elements.enable = selected;}];
+      homeModules = [{providerTools.programs.karabiner-elements = { inherit files; enable = selected; };}];
     };
-    absent = builtins.toPath "$work/never-read.json";
+    editable = source: {mode = "editable"; inherit source;};
   in {
     darwinConfigurations = {
       withoutDocuments = make {} true;
-      defaults = make {karabiner.enable = true; symbolicHotkeys.enable = true;} true;
-      host = make {
-        karabiner.settingsDocument = ./karabiner.json;
-        symbolicHotkeys.settingsDocument = ./hotkeys.json;
-      } true;
-      configs = make {karabiner.settingsDocument = ./configs.json;} true;
-      boundary = make {karabiner.settingsDocument = ./boundary.json;} true;
-      disabled = make {
-        karabiner = {enable = false; settingsDocument = absent;};
-        symbolicHotkeys = {enable = false; settingsDocument = absent;};
-      } true;
-      onlyKarabiner = make {karabiner.enable = true; symbolicHotkeys = {enable = false; settingsDocument = absent;};} true;
-      onlyHotkeys = make {symbolicHotkeys.enable = true; karabiner = {enable = false; settingsDocument = absent;};} true;
-      unselected = make {karabiner.settingsDocument = absent; symbolicHotkeys.settingsDocument = absent;} false;
-      invalid = make {karabiner.settingsDocument = ./invalid.json;} true;
-      duplicate = make {karabiner.settingsDocument = ./duplicate.json;} true;
-      nulName = make {karabiner.settingsDocument = ./nul-name.json;} true;
-      nulKey = make {karabiner.settingsDocument = ./nul-key.json;} true;
-      positiveOverflow = make {karabiner.settingsDocument = ./positive-overflow.json;} true;
-      negativeOverflow = make {karabiner.settingsDocument = ./negative-overflow.json;} true;
+      defaults = make {karabiner.mode = "editable"; symbolicHotkeys.mode = "editable";} true;
+      host = make {karabiner = editable ./karabiner.json; symbolicHotkeys = editable ./hotkeys.json;} true;
+      configs = make {karabiner = editable ./configs.json;} true;
+      boundary = make {karabiner = editable ./boundary.json;} true;
+      onlyKarabiner = make {karabiner.mode = "editable";} true;
+      onlyHotkeys = make {symbolicHotkeys.mode = "editable";} true;
+      unselected = make {karabiner = editable ./invalid.json;} false;
+      invalid = make {karabiner = editable ./invalid.json;} true;
+      duplicate = make {karabiner = editable ./duplicate.json;} true;
+      nulName = make {karabiner = editable ./nul-name.json;} true;
+      nulKey = make {karabiner = editable ./nul-key.json;} true;
+      positiveOverflow = make {karabiner = editable ./positive-overflow.json;} true;
+      negativeOverflow = make {karabiner = editable ./negative-overflow.json;} true;
     };
   };
 }
@@ -87,7 +79,7 @@ if grep -Fq 'karabiner-host-settings.json' "$work/configs.activation"; then
 fi
 if grep -Fq -- '--unit symbolic-hotkeys' "$work/onlyKarabiner.activation"; then exit 1; fi
 if grep -Fq -- '--unit karabiner' "$work/onlyHotkeys.activation"; then exit 1; fi
-for case in withoutDocuments disabled unselected; do
+for case in withoutDocuments unselected; do
   nix eval --json "path:$work#darwinConfigurations.$case.config.home-manager.users.example.home.activation" \
     --apply 'entries: builtins.hasAttr "karabinerDesiredState" entries' | jq -e '. == false' >/dev/null
   nix eval --raw "path:$work#darwinConfigurations.$case.config.system.build.toplevel.drvPath" >/dev/null
