@@ -118,11 +118,13 @@ in {
             then systemPackagePaths
             else homePackagePaths;
           nixApplied =
-            if required id
+            if systemPackage entry != null
+            then builtins.elem (toString package) systemPackagePaths
+            else if required id
             then true
             else if entry.nativeEnable != null
             then nativeEnabled entry
-            else systemPackage entry != null || builtins.elem (toString package) packagePathsForEntry;
+            else builtins.elem (toString package) packagePathsForEntry;
         in {
           inherit id provider;
           requiredBy = plan.requiredBy.${id} or [];

@@ -138,6 +138,20 @@ in {
     && restoredGit.programs.delta.enableGitIntegration && !lazygitOnly.programs.delta.enableGitIntegration
     && lazygitOnly.programs.lazygit.settings.git.diffRenderers == [{command = "delta --paging=never";}]
     && deltaPackages deltaOff == [] && !(deltaOff.programs.lazygit.settings.git ? diffRenderers);
+  commitizenSupply = let
+    on = cfg [gitToolsOff {providerTools.programs = {commitizen.enable = true; lazygit.enable = true;};}];
+    enabled = row "commitizen" on;
+    installed = on.providerCommitizen.package;
+    gitCzBinding = c: lib.any (command: command.command == "git cz") (c.programs.lazygit.settings.customCommands or []);
+  in enabled.selected && enabled.packageName == "git-cz" && enabled.lockedVersion == installed.version
+    && builtins.elem (toString installed) (map toString on.home.packages)
+    && !(lib.any (r: r.id == "git-cz") on.providerTools.inventory)
+    && gitCzBinding on && !gitCzBinding lazygitOnly
+    && !(row "commitizen" lazygitOnly).selected && !(builtins.elem "git-cz" (names lazygitOnly));
+  standaloneFlatpak = let
+    selected = cfg [{providerTools.programs.flatpak.enable = true;}];
+    supplied = row "flatpak" selected;
+  in supplied.selected && supplied.deployment == "home" && builtins.elem "flatpak" (names selected);
   standardShellKeysFollowTools =
     keysWithTools.programs.fzf.historyWidget.zsh.command == ""
     && lib.hasInfix "atuin-search-vicmd" keysWithTools.programs.zsh.initContent
@@ -296,10 +310,15 @@ in {
     linux = cfg [(select true)];
     darwin = (mac [(select true)]).config.home-manager.users.example;
     disabled = cfg [(select false)];
+    overridden = cfg [(select true) ({pkgs,...}: {providerGlow.package = pkgs.hello;})];
     xdg = "glow/glow.yml";
     library = "Library/Preferences/glow/glow.yml";
   in linux.providerTools.catalogInventory.glow.selected && darwin.providerTools.catalogInventory.glow.selected
     && !disabled.providerTools.catalogInventory.glow.selected
+    && lib.all (c: (row "glow" c).lockedVersion == c.providerGlow.package.version
+      && builtins.elem (toString c.providerGlow.package) (map toString c.home.packages)) [linux darwin]
+    && (row "glow" overridden).packageName == "hello"
+    && (row "glow" overridden).lockedVersion == overridden.providerGlow.package.version
     && linux.xdg.configFile.${xdg}.enable && !(linux.home.file ? ${library})
     && darwin.xdg.configFile.${xdg}.enable && darwin.home.file.${library}.enable
     && darwin.xdg.configFile.${xdg}.source == darwin.home.file.${library}.source

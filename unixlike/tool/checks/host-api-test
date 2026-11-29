@@ -105,11 +105,23 @@ printf '%s' "$direct" | jq -e --arg drv "$declared" '.optional and .localValue =
 test "$(nix eval --raw "$@" path:.#nixosConfigurations.example.config.system.stateVersion)" = 26.11
 test "$(nix eval --json "$@" path:.#darwinConfigurations.mac.config.system.stateVersion)" = 6
 test "$(nix eval --raw "$@" path:.#homeConfigurations.home.config.home.stateVersion)" = 25.11
-nix eval --json "$@" path:.#nixosConfigurations.example.config --apply 'c: let h = c.home-manager.users.example; in
+nix eval --json "$@" path:.#nixosConfigurations.example --apply 'host: let
+  c = host.config;
+  h = c.home-manager.users.example;
+  disabled = (host.extendModules {
+    modules = [({lib,...}: {services.flatpak.enable = lib.mkForce false;})];
+  }).config;
+  activePackage = toString c.services.flatpak.package;
+  disabledHome = disabled.home-manager.users.example;
+in
   c.services.flatpak.enable && h.providerTools.channels.active == ["example" "flatpak" "mise" "nix"]
   && !h.providerTools.programs.flatpak.enable && h.providerTools.programs.flatpak.requested
   && builtins.length (builtins.filter (r: r.id == "flatpak" && r.selected && r.deployment == "system" && r.packageName == "fixture-flatpak") c.providerTools.inventory) == 1
-  && h.providerTools.channels.tools.flatpak.flatpak == "${c.services.flatpak.package}/bin/flatpak"
+  && builtins.elem activePackage (map toString c.environment.systemPackages)
+  && h.providerTools.channels.tools.flatpak.flatpak == "${activePackage}/bin/flatpak"
+  && !disabled.services.flatpak.enable && disabledHome.providerTools.programs.flatpak.requested
+  && !(builtins.elem (toString disabled.services.flatpak.package) (map toString disabled.environment.systemPackages))
+  && !disabledHome.providerTools.catalogInventory.flatpak.selected
   && h.home.file.".bat-note".enable && !h.programs.bat.enable && h.home.sessionVariables.EXAMPLE_CHANNEL == "example-bat"
   && builtins.match ".*org[.]example[.]Viewer.*" h.home.activation.providerChannel-flatpak.data != null' | jq -e . >/dev/null
 # Exercise the generated activation shell with a recording Home Manager runner.

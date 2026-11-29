@@ -1,11 +1,15 @@
-# Parse the same generated fragment with the locked, native mise executable.
+# Exercise provider artifacts with the locked native executables.
 # INV unixlike/generated-config-key-in-schema
 {
   config,
   inputs,
   ...
 }: {
-  perSystem = {pkgs, ...}: let
+  perSystem = {
+    pkgs,
+    system,
+    ...
+  }: let
     fixture = import ../fixtures/environments.nix {
       provider = {
         inherit inputs;
@@ -14,7 +18,46 @@
     };
     sample = (fixture.home {environment.graphical = false;}).config.xdg.configFile."mise/conf.d/10-provider.toml".source.drvAttrs.value;
     fragment = (pkgs.formats.toml {}).generate "provider-tools.toml" sample;
+    nativeHome =
+      if pkgs.stdenv.hostPlatform.isDarwin
+      then (fixture.mac {inherit system;}).config.home-manager.users.example
+      else
+        (fixture.home {
+          inherit system;
+          environment.graphical = false;
+        }).config;
+    commitizen = nativeHome.providerCommitizen.package;
   in {
+    checks.programs-commitizen =
+      pkgs.runCommand "checked-provider-commitizen" {
+        nativeBuildInputs = [pkgs.gitMinimal commitizen];
+      } ''
+        export HOME="$TMPDIR/home"
+        export XDG_CONFIG_HOME="$HOME/.config"
+        export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+        mkdir -p "$HOME" "$TMPDIR/repo"
+        cd "$TMPDIR/repo"
+        git init -q
+        git config user.name "Example"
+        git config user.email "example@example.invalid"
+        touch staged.txt
+        git add staged.txt
+        git cz --version | grep -F 'cz-cli ${commitizen.version}, cz-git '
+
+        mkdir adapter
+        cat > adapter/package.json <<'EOF'
+        {"name":"fixture-adapter","version":"1.0.0","main":"index.js"}
+        EOF
+        cat > adapter/index.js <<'EOF'
+        exports.prompter = (_, commit) => commit("test: exercise the Commitizen adapter");
+        EOF
+        printf '{"path":"./adapter"}\n' > .czrc
+        git cz --dry-run > result
+        grep -F 'cz-cli@${commitizen.version}, fixture-adapter@1.0.0' result
+        grep -F 'staged.txt' result
+        test -z "$(git rev-list --all)"
+        cp result "$out"
+      '';
     checks.programs-mise-config =
       pkgs.runCommand "checked-provider-mise-config" {
         nativeBuildInputs = [pkgs.mise pkgs.jq];

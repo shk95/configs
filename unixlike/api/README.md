@@ -104,8 +104,9 @@ package in `environment.systemPackages` on NixOS or Darwin. Standalone Home
 rejects a direct request for a system Nix package.
 
 A Nix-supplied program can declare `systemPackage` as a system option path.
-On an integrated target the framework uses that option's package for inventory
-and executable lookup. Standalone Home uses the declared nixpkgs package.
+On an integrated target the framework uses that option's package for executable
+lookup and reports it as supplied when it appears in `environment.systemPackages`.
+Standalone Home uses the declared nixpkgs package.
 Flatpak uses `["services" "flatpak" "package"]` on NixOS, where its installation
 hook also sets up the service and portals.
 
